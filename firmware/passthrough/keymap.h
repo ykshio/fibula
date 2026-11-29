@@ -64,16 +64,20 @@ static const uint16_t OUTQ_SIZE = 128;
 static hid_keyboard_report_t outq[OUTQ_SIZE];
 static uint16_t outq_head = 0, outq_tail = 0;
 
+static hid_keyboard_report_t last_pushed = {};
+
 static void push(uint8_t mods, const uint8_t *keys, uint8_t n) {
+  hid_keyboard_report_t r = {};
+  r.modifier = mods;
+  for (uint8_t i = 0; i < n && i < 6; i++) r.keycode[i] = keys[i];
+  if (!memcmp(&r, &last_pushed, sizeof(r))) return;  // identical to the previous report: nothing changes
   uint16_t next = (outq_head + 1) % OUTQ_SIZE;
   if (next == outq_tail) {
     Serial.printf("fibula: output queue full\r\n");
     return;
   }
-  hid_keyboard_report_t &r = outq[outq_head];
-  memset(&r, 0, sizeof(r));
-  r.modifier = mods;
-  for (uint8_t i = 0; i < n && i < 6; i++) r.keycode[i] = keys[i];
+  outq[outq_head] = r;
+  last_pushed = r;
   outq_head = next;
 }
 
@@ -90,7 +94,10 @@ static bool peek(hid_keyboard_report_t *r) {
   return true;
 }
 
-static void clear_queue() { outq_tail = outq_head; }
+static void clear_queue() {
+  outq_tail = outq_head;
+  memset(&last_pushed, 0, sizeof(last_pushed));  // the host starts from "nothing pressed"
+}
 
 //--------------------------------------------------------------------+
 // Engine state
@@ -131,8 +138,13 @@ static void tap(const Rule &r, uint8_t m) {
   if (cfg->debug) Serial.printf("fibula: rule %02x+%02x fired (%u keys)\r\n", r.k1, r.k2, r.n_out);
   for (uint8_t i = 0; i < r.n_out; i++) {
     const uint8_t k = r.out[i].key;
-    push(r.out[i].mods | keep, &k, 1);
-    push(keep, nullptr, 0);
+    const uint8_t mods = r.out[i].mods | keep;
+    // Change modifiers in a report of their own before the key goes down. If the
+    // modifier release and the key press share one report, iPadOS may see e.g.
+    // Ctrl+Return instead of Return (Ctrl+M during IME composition deleted the text).
+    push(mods, nullptr, 0);
+    push(mods, &k, 1);
+    push(mods, nullptr, 0);
     if (k == cfg->kana_on) kana = true;
     if (k == cfg->kana_off) kana = false;
   }

@@ -138,7 +138,12 @@ static void update_status_led() {
   }
   digitalWrite(PIN_LED_R, (int32_t)(red_until - now) > 0 ? LED_ON : LED_OFF);
 
-  if (keyboards_mounted) {
+  if (config_drive::visible) {
+    // White: the FIBULA drive is shown (eject it, or press the hotkey again, to hide).
+    digitalWrite(PIN_LED_R, LED_ON);
+    digitalWrite(PIN_LED_G, LED_ON);
+    digitalWrite(PIN_LED_B, LED_ON);
+  } else if (keyboards_mounted) {
     // Keyboard connected: green = alphanumeric mode, blue = kana mode (thumb-shift rules active).
     digitalWrite(PIN_LED_G, keymap::kana ? LED_OFF : LED_ON);
     digitalWrite(PIN_LED_B, keymap::kana ? LED_ON : LED_OFF);
@@ -186,6 +191,10 @@ void loop() {
     keymap::feed(&report, now);
   }
   keymap::tick(now);
+  if (keymap::drive_toggle_requested) {
+    keymap::drive_toggle_requested = false;
+    config_drive::set_visible(!config_drive::visible);
+  }
 
   if (usb_hid.ready() && keymap::pop(&report)) {
     usb_hid.sendReport(0, &report, sizeof(report));

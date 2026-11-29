@@ -6,6 +6,10 @@
 //
 // All of this runs on core0 (MSC callbacks are called from the TinyUSB device task).
 //
+// The drive is hidden by default ("no medium", so macOS does not mount it and does not
+// complain about unsafe removal when the cable is pulled). Left Ctrl + Left Shift + Esc
+// toggles it; ejecting it in Finder hides it again.
+//
 // Caveats:
 // - Host and firmware both see the same FAT. The firmware only reads, and only
 //   after the host has been quiet for RELOAD_QUIET_MS, then remounts to drop caches.
@@ -25,6 +29,23 @@ static Adafruit_USBD_MSC usb_msc;
 static uint16_t sector_size = 512;
 static volatile uint32_t last_write_ms = 0;
 static volatile bool host_wrote = false;
+static bool visible = false;
+
+static void set_visible(bool v) {
+  visible = v;
+  usb_msc.setUnitReady(v);
+  Serial.printf("fibula: config drive %s\r\n", v ? "shown" : "hidden");
+}
+
+// SCSI START STOP UNIT: the host ejected the drive -> hide it.
+static bool msc_start_stop(uint8_t power_condition, bool start, bool load_eject) {
+  (void)power_condition;
+  if (load_eject && !start) {
+    visible = false;
+    usb_msc.setUnitReady(false);
+  }
+  return true;
+}
 
 static const char DEFAULT_CONFIG[] =
     "fibula 1\r\n"
@@ -95,7 +116,8 @@ static void begin() {
   usb_msc.setID("fibula", "config drive", "1.0");
   usb_msc.setCapacity(count, sector_size);
   usb_msc.setReadWriteCallback(msc_read, msc_write, msc_flush);
-  usb_msc.setUnitReady(true);
+  usb_msc.setStartStopCallback(msc_start_stop);
+  usb_msc.setUnitReady(false);  // hidden until the hotkey
   usb_msc.begin();
 
   load_config();

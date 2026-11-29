@@ -110,6 +110,11 @@ static uint8_t consumed[32];   // bitmap: keys eaten by a rule; their key-up is 
 static bool kana = false;
 static uint8_t prev_set[32];   // pressed usages in the previous report (after remap)
 
+// Hotkey Left Ctrl + Left Shift + Esc (physical keys, before remap): toggles the config drive.
+// The Esc of the hotkey is never sent to the host.
+static bool drive_toggle_requested = false;
+static bool hotkey_esc_held = false;
+
 static bool pending = false;
 static uint8_t pending_key = 0;
 static uint8_t pending_mods = 0;
@@ -258,7 +263,22 @@ static void reset() {
 }
 
 // Feed one raw boot report from the keyboard.
-static void feed(const hid_keyboard_report_t *in, uint32_t now) {
+static void feed(const hid_keyboard_report_t *raw, uint32_t now) {
+  hid_keyboard_report_t copy = *raw;
+  hid_keyboard_report_t *in = &copy;
+  bool esc = false;
+  for (uint8_t i = 0; i < 6; i++) esc |= in->keycode[i] == 0x29;
+  if (esc && !hotkey_esc_held && (in->modifier & 0x03) == 0x03 && !bit_get(prev_set, cfg->remap[0x29])) {
+    hotkey_esc_held = true;
+    drive_toggle_requested = true;
+  }
+  if (!esc) hotkey_esc_held = false;
+  if (hotkey_esc_held) {
+    for (uint8_t i = 0; i < 6; i++) {
+      if (in->keycode[i] == 0x29) in->keycode[i] = 0;
+    }
+  }
+
   uint8_t set[32] = {};
   for (uint8_t i = 0; i < 8; i++) {
     if (in->modifier & (1 << i)) bit_set(set, cfg->remap[0xe0 + i]);

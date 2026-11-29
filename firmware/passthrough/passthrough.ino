@@ -139,9 +139,9 @@ static void update_status_led() {
   digitalWrite(PIN_LED_R, (int32_t)(red_until - now) > 0 ? LED_ON : LED_OFF);
 
   if (keyboards_mounted) {
-    // Solid green: keyboard connected.
-    digitalWrite(PIN_LED_G, LED_ON);
-    digitalWrite(PIN_LED_B, LED_OFF);
+    // Keyboard connected: green = alphanumeric mode, blue = kana mode (thumb-shift rules active).
+    digitalWrite(PIN_LED_G, keymap::kana ? LED_OFF : LED_ON);
+    digitalWrite(PIN_LED_B, keymap::kana ? LED_ON : LED_OFF);
   } else {
     // Slow blue blink: waiting for a keyboard.
     digitalWrite(PIN_LED_G, LED_OFF);

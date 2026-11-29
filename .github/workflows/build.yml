@@ -11,6 +11,8 @@ jobs:
     env:
       # arduino-pico core (earlephilhower). Bump deliberately; it bundles Adafruit TinyUSB.
       CORE_VERSION: "6.4.0"
+      # Pico-PIO-USB library version known to build with the core above.
+      PIO_USB_VERSION: "0.7.3"
       BOARD: "rp2040:rp2040:seeed_xiao_rp2040"
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +27,7 @@ jobs:
           arduino-cli core install "rp2040:rp2040@${CORE_VERSION}"
           arduino-cli lib update-index
           # --no-deps: use the Adafruit TinyUSB bundled with the core, not a second copy
-          arduino-cli lib install --no-deps "Pico PIO USB"
+          arduino-cli lib install --no-deps "Pico PIO USB@${PIO_USB_VERSION}"
           arduino-cli core list
           arduino-cli lib list
 

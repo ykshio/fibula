@@ -42,7 +42,7 @@ iPad の「ファイル」アプリでも `RPI-RP2` が見えれば同じよう�
 - passthrough だけ次の設定が必須
   - Tools → USB Stack: **Adafruit TinyUSB**
   - Tools → CPU Speed: **120 MHz**（12 MHz の倍数でないと PIO-USB が動かない。既定の 200 MHz は不可）
-- ライブラリ: **Pico PIO USB**（依存の Adafruit TinyUSB Library は入れない。コア同梱版を使う）
+- ライブラリ: **Pico PIO USB**（CI では 0.7.3、コアは arduino-pico 6.4.0）（依存の Adafruit TinyUSB Library は入れない。コア同梱版を使う）
 
 ## 配線（M1 有線版）
 

@@ -49,3 +49,39 @@ jobs:
           name: fibula-uf2
           path: dist/*.uf2
           if-no-files-found: error
+
+  wireless:
+    runs-on: ubuntu-latest
+    env:
+      ESP32_CORE_VERSION: "3.3.1"
+      NIMBLE_VERSION: "2.6.0"
+      FQBN: "esp32:esp32:XIAO_ESP32S3:USBMode=default,CDCOnBoot=default"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Install core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install "esp32:esp32@${ESP32_CORE_VERSION}"
+          arduino-cli lib update-index
+          arduino-cli lib install "NimBLE-Arduino@${NIMBLE_VERSION}"
+
+      - name: Build wireless (XIAO ESP32S3)
+        run: arduino-cli compile --fqbn "${FQBN}" --libraries firmware/libraries --output-dir out/wireless firmware/wireless
+
+      - name: Collect binary
+        run: |
+          mkdir -p dist
+          # single image to write at offset 0x0 (esptool / web flashers)
+          cp out/wireless/wireless.ino.merged.bin dist/fibula-wireless-merged.bin
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fibula-wireless
+          path: dist/*.bin
+          if-no-files-found: error

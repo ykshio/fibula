@@ -1,48 +1,115 @@
 # fibula
 
-親指シフト対応の USB-C キーボード中継機（ハードウェア版 Karabiner）。
-キーボードと iPad の間に挟み、キー入力を中継・変換する。
-
-いまの段階（M1・有線版）は **キーをそのまま iPad に通す** ところまで。親指シフト変換は次の段階で入れる。
+親指シフト対応の USB キーボード中継機（ハードウェア版 Karabiner）。
+キーボードと Mac / iPad の間に挟むと、Karabiner-Elements と同じキー変換をハードウェアだけで行う。iPad のように Karabiner が入らない機器でも、いつもの配列で打てる。
 
 ```
-キーボード ──USB-C──> [USB-C DIP] ──D+/D−──> XIAO RP2040 (PIO-USBでホスト)
-                                              XIAO RP2040 (本体USB-Cでデバイス) ──USB-C──> iPad
+キーボード ──USB──> [USB-C DIP] ──D+/D−──> XIAO RP2040 ──USB-C──> Mac / iPad
+                                            ├ PIO-USB でキーボードを受ける（ホスト）
+                                            ├ 変換して HID キーボードとして送る（デバイス）
+                                            └ 設定用の USB ドライブ「FIBULA」も見せる
 ```
+
+## できること（M1・有線版、2026-11 時点で実機確認済み）
+
+- キーボードの入力を中継（HHKB Professional Hybrid Type-S で確認。Mac・iPad とも可）
+- `karabiner.json` から変換した設定でのキー変換
+  - キーの単純な入れ替え（例：右手側を2列ずらす oz2 配列）
+  - 2キーの同時押し（親指シフト / NICOLA、shioシフト）
+  - 修飾キー付きのルール（例：Ctrl+H → Backspace）
+- 設定ファイルの差し替えは USB ドライブに保存するだけ（iPad の「ファイル」アプリでも可）。約1.5秒で反映
+- iPad の Caps Lock 状態をキーボードの LED に返す
+
+## 使い方
+
+1. **設定ファイルを作る**：Web UI（`web/index.html`、GitHub Pages で公開）で `karabiner.json` を読み込み、プロファイルを選んで `config.txt` をダウンロード
+   - 手元なら `node tools/karabiner2fibula.mjs karabiner.json <プロファイル番号> [--device 04fe:0022] > config.txt` でも同じものができる
+2. fibula を Mac か iPad につなぐと **FIBULA** というドライブが出る。そこに `config.txt` を上書き保存
+3. 日本語入力を **かなキー** でオンにする（英数キーでオフ）
+
+### 本体 LED
+
+| 表示 | 意味 |
+|---|---|
+| 青がゆっくり点滅 | キーボード待ち |
+| 緑の点灯 | キーボード接続中・英数モード |
+| 青の点灯 | キーボード接続中・かなモード（親指シフトのルールが効く） |
+| 赤が一瞬光る | キー入力を受けた |
+| 赤が速く点滅 | CPU クロックの設定ミス（ビルド設定を確認） |
+
+別に赤い電源 LED が常に点いている。
+
+### かなモードについて（重要）
+
+fibula は OS の入力モードを知ることができない。そのため、**通したかなキー（lang1）でかなモード、英数キー（lang2）で英数モード** と自分で覚えている。地球儀キー・Ctrl+Space・マウスで入力モードを切り替えるとずれるので、LED を見て、ずれていたらかな / 英数キーを1回押す。
+
+## Karabiner から再現できないもの
+
+| Karabiner の機能 | fibula |
+|---|---|
+| アプリごとの条件（`frontmost_application_if`） | どのアプリが前面かはハードからわからないので、スキップ（Web UI で「常に適用」も選べる）。`_unless` は常に適用 |
+| 入力ソース条件（`input_source_if`） | 日本語入力の条件だけ、上の「かなモード」で代用 |
+| Apple の fn キーへの変換 | 普通の HID キーボードとしては送れないのでスキップ |
+| `to_if_alone`、`to_delayed_action`、3キー以上の同時押し、`shell_command` など | 未対応（スキップ一覧に出る） |
+| 変換後のキーの長押しによる連続入力 | ルールで出すキーは「押して離す」1回。普通のキーは連続入力される |
+
+Mac 向けに Option+キーで記号を出すルールは、iPad で同じ記号になるとは限らない。記号は OS 側のキーボード配列が JIS である前提。
+
+## config.txt の書式
+
+Web UI が作るので手で書く必要はないが、ファームウェアが読むのはこれだけ。数字は USB HID のキーコード（16進）。
+
+```
+fibula 1                      # 先頭に必須
+threshold 35                  # 同時押しの判定時間（ms）
+kana_on 90                    # かなモードにするキー（lang1）
+kana_off 91                   # 英数モードにするキー（lang2）
+debug 1                       # 打鍵ログをシリアルに出す（省略可）
+remap 0e 0b                   # k → h（Karabiner の simple_modifications）
+rule kana - - 0e+2c > 0a 0c   # かなモードで k+スペース同時押し → g i
+rule any C A 07 > 4c          # Ctrl+D → Delete（Alt があってもよい）
+```
+
+`rule <kana|any> <必須の修飾> <あってもよい修飾> <キー>[+<キー>] > <出力> ...`
+
+- 修飾は C（Ctrl）S（Shift）A（Alt/Option）G（Cmd）。左右は区別しない。`-` はなし、`*` は何でも
+- 出力は `kk` か `mm:kk`（mm は HID の修飾バイト。02 = 左 Shift、04 = 左 Option など）
+- 上から順に見て、最初に合ったルールを使う（Karabiner と同じ）。処理の順番は「remap → rule」
 
 ## ファームウェア
 
 | ファイル | 中身 |
 |---|---|
 | `firmware/blink/` | 書き込み確認用。本体の RGB LED を 赤→緑→青 と0.5秒ずつ点灯する |
-| `firmware/passthrough/` | キー素通し。キーボードの入力をそのまま iPad に送る。iPad 側の Caps Lock 状態はキーボードの LED に返す |
+| `firmware/passthrough/` | 本体。`passthrough.ino`（USB の中継）、`keymap.h`（変換エンジン）、`config_drive.h`（FIBULA ドライブ） |
 
 構成は arduino-pico コア（earlephilhower）＋ Adafruit TinyUSB ＋ Pico-PIO-USB。
-この組み合わせを選んだのは、Adafruit が「PIO-USB でキーボードを受けて本体 USB から HID として出す」公式サンプル（`hid_remapper`）をこの構成で出していて、実績が一番多いから。arduino-cli で CI ビルドしやすく、iPad からでも UF2 を取れる。
+Adafruit が「PIO-USB でキーボードを受けて本体 USB から HID として出す」公式サンプルをこの構成で出していて、実績が一番多いため。
+
+- core1：キーボード側の USB ホスト（PIO-USB）。生のレポートを core0 に渡すだけ
+- core0：iPad 側の USB デバイス、変換エンジン、FIBULA ドライブ、LED
 
 ### UF2 の入手（ローカル環境なしで OK）
 
-1. GitHub の **Actions** タブ → いちばん上の `build` の実行を開く
-2. 下の **Artifacts** にある `fibula-uf2` をダウンロード（zip。GitHub にログインが必要）
-3. 展開すると `fibula-blink.uf2` と `fibula-passthrough.uf2` が入っている
+GitHub の **Actions** → `build` の実行 → **Artifacts** の `fibula-uf2` をダウンロード（要ログイン）。`fibula-blink.uf2` と `fibula-passthrough.uf2` が入っている。
 
 ### 書き込み
 
-1. XIAO の **B**（BOOT）ボタンを押したまま USB-C で Mac につなぐ（つないだ後に離す）
-   - つないだままなら「B を押したまま R（RESET）を押して離す」でも入れる
-2. `RPI-RP2` というドライブが出る
-3. UF2 ファイルをドラッグ＆ドロップ。自動で再起動して動き出す
+1. XIAO の **B**（BOOT）ボタンを押したまま USB-C で Mac につなぐ（つないだままなら「B を押したまま R を押して離す」）
+2. `RPI-RP2` ドライブに UF2 をドラッグ＆ドロップ
 
-iPad の「ファイル」アプリでも `RPI-RP2` が見えれば同じように書けるはずだが、未確認。確実なのは Mac。
+書き換えても FIBULA の中身（config.txt）は残る。
 
-### 手元でビルドする場合（Arduino IDE）
+### 手元でビルド・書き込み（Mac）
 
-- ボードマネージャ URL: `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`
-- ボード: **Seeed XIAO RP2040**
-- passthrough だけ次の設定が必須
-  - Tools → USB Stack: **Adafruit TinyUSB**
-  - Tools → CPU Speed: **120 MHz**（12 MHz の倍数でないと PIO-USB が動かない。既定の 200 MHz は不可）
-- ライブラリ: **Pico PIO USB**（CI では 0.7.3、コアは arduino-pico 6.4.0。依存の Adafruit TinyUSB Library は入れず、コア同梱版を使う）
+```sh
+brew install arduino-cli
+tools/fw.sh setup                 # CI と同じ版のコアとライブラリを入れる
+tools/fw.sh flash passthrough     # ビルドして書き込み（動いている fibula なら B ボタン不要）
+tools/fw.sh log 10                # シリアルログを10秒表示
+```
+
+ビルド設定（`tools/fw.sh` と CI で同じ）：ボード Seeed XIAO RP2040、USB Stack **Adafruit TinyUSB**、CPU **120 MHz**（PIO-USB は 12 MHz の倍数が必要）、Flash **2MB（FS 256KB）**。ライブラリ Pico PIO USB 0.7.3、コア arduino-pico 6.4.0。
 
 ## 配線（M1 有線版）
 
@@ -79,34 +146,17 @@ XIAO GND ──────────── DIP GND（2本とも）
   - キーボード側は CC に 5.1kΩ（Rd）を持っているので、挿すと片方の CC が約 0.41V（= 5V × 5.1 / (57 + 5.1)）になる。テスターでの確認に使える。
   - 規格どおりにするなら「キーボードを検出してから VBUS を出す」必要があるが、この回路は VBUS を常に出している。キーボード相手ならほぼ問題にならないが、厳密には規格外。
 
-## 動作確認の手順
-
-1. **blink** を書き込む → 本体の小さい LED が 赤→緑→青 と巡回すれば書き込み OK
-   - 2色点灯・1色消灯のように逆に見えたら、LED のアクティブ Low の想定が違う。教えてほしい
-2. **配線チェック（電源を入れる前）**: テスターの導通ブザーで XIAO 5V–GND、DIP VBUS–GND がつながっていないことを確認
-3. **passthrough** を書き込み、キーボードを挿さずに Mac につなぐ
-   - 青がゆっくり点滅 = キーボード待ち
-   - 赤が速く点滅 = CPU クロック設定の間違い（CI の UF2 なら起きないはず）
-   - テスターで DIP VBUS が 5V 前後、CC1/CC2 が 5V 前後（キーボードなし）なのを確認
-4. キーボードを DIP につなぐ
-   - 緑が点灯 = キーボード認識
-   - キーを打つと赤が一瞬光り、Mac にそのまま入力される
-   - Mac のターミナルで `ls /dev/tty.usbmodem*` → `screen /dev/tty.usbmodemXXXX 115200` でログが見える（VID/PID、プロトコル）
-5. Mac で動いたら iPad につなぐ。Caps Lock を押してキーボードの LED が連動するかも見る
-
 ## わかっている制約・リスク
 
-- **XIAO 5V ピンの電流上限は未確認**。5V ピンは本体 USB-C の VBUS 由来で、キーボードの電流は iPad のポートから XIAO を通って流れる。M2 でテスターの電流レンジで実測する予定。ポリスイッチ MF-R050 は 0.5A 保持・1A で遮断。
-- **PIO-USB は CPU を 12 MHz の倍数で回す必要がある**。今回は 120 MHz（RP2040 の定格内でオーバークロックなし）。240 MHz にする必要は今はない。
-- **ブートプロトコルで受けている**ので、同時押しは 6 キー（＋修飾キー）まで。メディアキー（音量など）や独自インターフェースのキーは通らない。キーボード内部で処理される Fn レイヤー（HHKB の Fn など）は普通のキーコードになるので通る。
-- ブートプロトコルに対応しない一部のキーボードは動かない可能性がある（ログに `protocol=` が出るので判別できる）。
-- マウス・トラックボール類は今は無視している。
-- ハブ内蔵キーボードはハブ対応が有効になっているが未確認。
-- iPad がスリープ中にキーで起こす（リモートウェイクアップ）処理は入れたが未確認。
-- iPad には HID キーボードに加えてシリアル（CDC）デバイスとしても見える。デバッグログ用で、害はない。
-- このリポジトリのコードは GitHub Actions でのビルドまでは確認しているが、実機ではまだ動かしていない。
+- **XIAO 5V ピンの電流上限は未確認**。キーボードの電流は Mac / iPad のポートから XIAO を通って流れる。テスターでの実測はまだ。ポリスイッチ MF-R050 は 0.5A 保持・1A で遮断
+- **ブートプロトコルで受けている**ので、同時押しは 6 キー（＋修飾キー）まで。メディアキーや独自インターフェースのキーは通らない
+- 設定ファイルを保存している瞬間は、フラッシュ書き込みのためキーボード側の処理が一瞬止まる（実用上は問題なかった）
+- ハブ内蔵キーボード、iPad のスリープ解除（リモートウェイクアップ）は未確認
+- iPad にはキーボードのほかに、シリアル（デバッグログ用）と USB ドライブとしても見える
+- 回路はブレッドボード上。USB Type-C 規格上は「キーボードを検出してから VBUS を出す」べきだが、常時出している
 
 ## 次の段階
 
-- `process_report()`（`firmware/passthrough/passthrough.ino`）に親指シフト変換を入れる
+- 基板化・ケース
+- 消費電力の実測
 - 無線版（XIAO ESP32S3 + BLE）

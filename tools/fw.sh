@@ -20,7 +20,7 @@ VOL="/Volumes/RPI-RP2"
 fqbn() {
   case "$1" in
     blink) echo "$BOARD" ;;
-    passthrough) echo "$BOARD:freq=120,usbstack=tinyusb" ;;
+    passthrough) echo "$BOARD:freq=120,usbstack=tinyusb,flash=2097152_262144" ;;
     *) echo "unknown sketch: $1" >&2; exit 1 ;;
   esac
 }

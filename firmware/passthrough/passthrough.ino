@@ -19,6 +19,7 @@
 #include "Adafruit_TinyUSB.h"
 #include "pico/util/queue.h"
 #include "hardware/clocks.h"
+#include "config_drive.h"
 
 //--------------------------------------------------------------------+
 // Pins
@@ -111,6 +112,8 @@ void setup() {
 
   Serial.begin(115200);
 
+  config_drive::begin();
+
   // If the device was already enumerated before the HID interface was added,
   // re-enumerate so the iPad sees the keyboard interface.
   if (TinyUSBDevice.mounted()) {
@@ -154,6 +157,7 @@ static void update_status_led() {
 
 void loop() {
   update_status_led();
+  config_drive::task();
 
   // Heartbeat on the debug serial so the state is visible without a keyboard.
   static uint32_t last_beat = 0;

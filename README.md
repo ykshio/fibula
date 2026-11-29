@@ -50,19 +50,19 @@ iPad の「ファイル」アプリでも `RPI-RP2` が見えれば同じよう�
 
 | XIAO の刻印 | GPIO | 用途 |
 |---|---|---|
-| D6（TX） | GP0 | キーボード D+ |
-| D7（RX） | GP1 | キーボード D− |
+| D7（RX） | GP1 | キーボード D+ |
+| D8（SCK） | GP2 | キーボード D− |
 | 5V | – | キーボードへの 5V（ポリスイッチ経由） |
 | GND | – | 共通 GND |
 
-PIO-USB は「D− = D+ の次の GPIO」が条件。GP0 / GP1 はこれを満たしている。
+PIO-USB は「D− = D+ の次の GPIO」が条件。GP1 / GP2 はこれを満たしている。（当初は D6/D7 = GP0/GP1 だったが、ブレッドボード組み立て時に D7/D8 に変更）
 
 ### USB-C DIP（秋月 113080）との接続
 
 ```
-XIAO D6 (GP0) ──[22Ω]──┬── DIP D+
+XIAO D7 (GP1) ──[22Ω]──┬── DIP D+
                         └─[22kΩ]── GND
-XIAO D7 (GP1) ──[22Ω]──┬── DIP D−
+XIAO D8 (GP2) ──[22Ω]──┬── DIP D−
                         └─[22kΩ]── GND
 
 XIAO 5V ──[MF-R050]──┬── DIP VBUS

@@ -1,6 +1,6 @@
 // fibula - step 2: keyboard passthrough
 //
-//   keyboard --USB--> [ PIO-USB host on GP0/GP1 ]  XIAO RP2040  [ native USB device ] --USB-C--> iPad
+//   keyboard --USB--> [ PIO-USB host on GP1/GP2 ]  XIAO RP2040  [ native USB device ] --USB-C--> iPad
 //
 // Keyboard reports are forwarded unchanged (boot protocol, 8-byte reports).
 // Caps Lock / Num Lock LED state from the iPad is forwarded back to the keyboard.
@@ -24,9 +24,9 @@
 // Pins
 //--------------------------------------------------------------------+
 
-// Keyboard USB host: D+ = XIAO D6 = GPIO0, D- = XIAO D7 = GPIO1.
+// Keyboard USB host: D+ = XIAO D7 = GPIO1, D- = XIAO D8 = GPIO2.
 // Pico-PIO-USB requires D- to be D+ + 1.
-#define PIN_USB_HOST_DP 0
+#define PIN_USB_HOST_DP 1
 
 // User RGB LED, active LOW.
 static const uint8_t LED_ON = LOW;
@@ -155,6 +155,15 @@ static void update_status_led() {
 void loop() {
   update_status_led();
 
+  // Heartbeat on the debug serial so the state is visible without a keyboard.
+  static uint32_t last_beat = 0;
+  if (millis() - last_beat >= 5000) {
+    last_beat = millis();
+    Serial.printf("fibula: alive cpu=%luMHz usb_mounted=%d keyboards=%u reports=%lu\r\n",
+                  (unsigned long)(clock_get_hz(clk_sys) / 1000000), TinyUSBDevice.mounted(), keyboards_mounted,
+                  (unsigned long)report_count);
+  }
+
   hid_keyboard_report_t report;
 
   if (!TinyUSBDevice.mounted()) {
@@ -233,6 +242,18 @@ void loop1() {
 }
 
 extern "C" {
+
+// Any USB device enumerated on the PIO-USB port (keyboard, hub, ...). Logged so that
+// "nothing seen at all" can be told apart from "device seen but no keyboard interface".
+void tuh_mount_cb(uint8_t dev_addr) {
+  uint16_t vid = 0, pid = 0;
+  tuh_vid_pid_get(dev_addr, &vid, &pid);
+  Serial.printf("fibula: USB device mounted addr=%u vid=%04x pid=%04x\r\n", dev_addr, vid, pid);
+}
+
+void tuh_umount_cb(uint8_t dev_addr) {
+  Serial.printf("fibula: USB device unmounted addr=%u\r\n", dev_addr);
+}
 
 void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const *desc_report, uint16_t desc_len) {
   (void)desc_report;

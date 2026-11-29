@@ -1,0 +1,26 @@
+fibula 2
+threshold 40
+alone_timeout 300
+held_threshold 400
+device 1 04fe 0022
+remap * 39 e0
+remap 1 39 39
+# caps(->lctrl) alone -> esc
+rule - * e0
+ to 01:00
+ alone 29
+# hold f -> layer 1, tap f -> f
+rule - * 09
+ to v1=1
+ alone 09
+ up v1=0
+rule - * 0b
+ if v1=1
+ to 50
+# space held -> shift, tap -> space
+rule - * 2c
+ to 2c norepeat
+ held 02:00
+# emacs ctrl+h -> backspace (repeat)
+rule C S 0b
+ to 2a

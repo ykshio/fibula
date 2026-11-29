@@ -50,31 +50,38 @@ fibula は OS の入力モードを知ることができない。そのため、
 | アプリごとの条件（`frontmost_application_if`） | どのアプリが前面かはハードからわからないので、スキップ（Web UI で「常に適用」も選べる）。`_unless` は常に適用 |
 | 入力ソース条件（`input_source_if`） | 日本語入力の条件だけ、上の「かなモード」で代用 |
 | Apple の fn キーへの変換 | 普通の HID キーボードとしては送れないのでスキップ |
-| `to_if_alone`、`to_delayed_action`、3キー以上の同時押し、`shell_command` など | 未対応（スキップ一覧に出る） |
-| 変換後のキーの長押しによる連続入力 | ルールで出すキーは「押して離す」1回。普通のキーは連続入力される |
+| `to_delayed_action`、3キー以上の同時押し、`simultaneous_options`、`shell_command`、メディアキー出力など | 未対応（スキップ・注意の一覧に出る） |
+| 同時押しルールの `to_if_alone` など | 無視（同時押しは `to` だけ） |
 
 Mac 向けに Option+キーで記号を出すルールは、iPad で同じ記号になるとは限らない。記号は OS 側のキーボード配列が JIS である前提。
 
-## config.txt の書式
+## config.txt の書式（fibula 2）
 
-Web UI が作るので手で書く必要はないが、ファームウェアが読むのはこれだけ。数字は USB HID のキーコード（16進）。
+Web UI が作るので手で書く必要はないが、ファームウェアが読むのはこれだけ。数字は USB HID のキーコード（16進）。行頭の空白は無視される。
 
 ```
-fibula 1                      # 先頭に必須
+fibula 2                      # 先頭に必須（旧形式 fibula 1 は読まない。Web UI で作り直す）
 threshold 35                  # 同時押しの判定時間（ms）
-kana_on 90                    # かなモードにするキー（lang1）
-kana_off 91                   # 英数モードにするキー（lang2）
+alone_timeout 1000            # to_if_alone の制限時間（ms）
+held_threshold 500            # to_if_held_down までの時間（ms）
+kana_on 90 / kana_off 91      # かなモード（変数 v0）を切り替えるキー
 debug 1                       # 打鍵ログをシリアルに出す（省略可）
-remap 0e 0b                   # k → h（Karabiner の simple_modifications）
-rule kana - - 0e+2c > 0a 0c   # かなモードで k+スペース同時押し → g i
-rule any C A 07 > 4c          # Ctrl+D → Delete（Alt があってもよい）
+device 1 04fe 0022            # キーボード 1（vid pid、ffff は何でも）。末尾に ignore で変換しない
+remap * 39 e0                 # 全キーボード：caps_lock → left_control
+remap 1 39 39                 # キーボード 1 だけ：caps_lock はそのまま（全体の設定を上書き）
+rule - * e0                   # ルール：<必須の修飾> <あってもよい修飾> <キー>[+<キー>]
+ if v1=1 d!2                  #   条件：変数 v1 が 1、キーボード 2 ではない（v1!0 で「0 でない」）
+ param sim 40 alone 200       #   このルールだけの時間設定
+ to 01:00                     #   押したとき（最後のキーは押している間ずっと押す。norepeat で1回だけ）
+ alone 29                     #   単独で押して離したとき（to_if_alone）
+ held 02:00                   #   長押ししたとき（to_if_held_down）
+ up v1=0                      #   離したとき（to_after_key_up）
 ```
-
-`rule <kana|any> <必須の修飾> <あってもよい修飾> <キー>[+<キー>] > <出力> ...`
 
 - 修飾は C（Ctrl）S（Shift）A（Alt/Option）G（Cmd）。左右は区別しない。`-` はなし、`*` は何でも
-- 出力は `kk` か `mm:kk`（mm は HID の修飾バイト。02 = 左 Shift、04 = 左 Option など）
-- 上から順に見て、最初に合ったルールを使う（Karabiner と同じ）。処理の順番は「remap → rule」
+- 出力は `kk` か `mm:kk`（mm は HID の修飾バイト。01 = 左 Ctrl、02 = 左 Shift、04 = 左 Option、08 = 左 Cmd）。`v3=1` は変数の設定
+- ルールは上から順に見て、最初に合ったものを使う（Karabiner と同じ）。処理の順番は「remap → rule」。ルールの修飾キー判定には、ほかのルールが出している修飾キーも含む（Karabiner と同じ）
+- エンジンのテスト：`c++ -std=c++17 tests/keymap_test.cpp -o /tmp/t && /tmp/t tests/features.txt`
 
 ## ファームウェア
 
@@ -172,5 +179,4 @@ Bluetooth キーボード ──BLE──> XIAO ESP32S3 ──USB-C（給電＋U
 ## 次の段階
 
 - 無線版：iPad での確認、かなモードの表示
-- Karabiner 互換の拡大（to_if_alone、to_if_held_down、変数によるレイヤー、キーボードごとの設定）
 - 有線版：基板化・ケース、消費電力の実測

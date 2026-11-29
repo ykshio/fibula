@@ -57,6 +57,8 @@ static volatile bool host_leds_dirty = false;
 static volatile uint8_t keyboards_mounted = 0;  // written by core1
 static volatile uint32_t report_count = 0;      // written by core1
 static volatile bool clock_error = false;       // written by core1
+static volatile uint16_t kbd_vid = 0, kbd_pid = 0;  // written by core1 on mount
+static volatile bool kbd_changed = false;
 
 static bool report_has_keys(hid_keyboard_report_t const *r) {
   if (r->modifier) return true;
@@ -145,8 +147,8 @@ static void update_status_led() {
     digitalWrite(PIN_LED_B, LED_ON);
   } else if (keyboards_mounted) {
     // Keyboard connected: green = alphanumeric mode, blue = kana mode (thumb-shift rules active).
-    digitalWrite(PIN_LED_G, keymap::kana ? LED_OFF : LED_ON);
-    digitalWrite(PIN_LED_B, keymap::kana ? LED_ON : LED_OFF);
+    digitalWrite(PIN_LED_G, keymap::kana_mode() ? LED_OFF : LED_ON);
+    digitalWrite(PIN_LED_B, keymap::kana_mode() ? LED_ON : LED_OFF);
   } else {
     // Slow blue blink: waiting for a keyboard.
     digitalWrite(PIN_LED_G, LED_OFF);
@@ -189,6 +191,10 @@ void loop() {
   const uint32_t now = millis();
   while (queue_try_remove(&kbd_queue, &report)) {
     keymap::feed(&report, now);
+  }
+  if (kbd_changed) {
+    kbd_changed = false;
+    keymap::set_keyboard(kbd_vid, kbd_pid);
   }
   keymap::tick(now);
   if (keymap::drive_toggle_requested) {
@@ -291,6 +297,9 @@ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const *desc_re
       s.dev_addr = dev_addr;
       s.instance = instance;
       keyboards_mounted = keyboards_mounted + 1;
+      kbd_vid = vid;
+      kbd_pid = pid;
+      kbd_changed = true;
       break;
     }
   }

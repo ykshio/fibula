@@ -34,7 +34,7 @@ static bool visible = false;
 static bool mounted = false;
 
 static const char DEFAULT_CONFIG[] =
-    "fibula 1\r\n"
+    "fibula 2\r\n"
     "# fibula config. Generate it with the web UI and save it to the FIBULA drive.\r\n"
     "# With no rules, keys pass through unchanged.\r\n";
 

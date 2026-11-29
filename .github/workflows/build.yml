@@ -6,6 +6,13 @@ on:
   workflow_dispatch:
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: keymap engine test
+        run: c++ -std=c++17 -Wall tests/keymap_test.cpp -o keymap_test && ./keymap_test tests/features.txt
+
   build:
     runs-on: ubuntu-latest
     env:

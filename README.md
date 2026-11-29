@@ -155,8 +155,21 @@ XIAO GND ──────────── DIP GND（2本とも）
 - iPad にはキーボードのほかに、シリアル（デバッグログ用）と USB ドライブとしても見える
 - 回路はブレッドボード上。USB Type-C 規格上は「キーボードを検出してから VBUS を出す」べきだが、常時出している
 
+## 無線版（試作中）
+
+```
+Bluetooth キーボード ──BLE──> XIAO ESP32S3 ──USB-C（給電＋USB キーボード）──> Mac / iPad
+```
+
+- 部品は XIAO ESP32S3 と付属アンテナだけ（はんだ付け不要）。**アンテナは必ずつなぐ**
+- 動作確認：HHKB Professional HYBRID Type-S → Mac
+- ペアリング：キーボードをペアリングモードにすると自動で接続。パスキーを求められたらキーボードで `123456` と Enter。以後は自動で再接続
+- 変換エンジンは有線版と共通（`firmware/libraries/fibula_core`）。設定ドライブはまだないので、今はキーをそのまま通す
+- HHKB はブートプロトコルだと数キーで送信が止まるため、レポートプロトコルで受けている。8 バイトの入力レポートだけを使うので、それ以外の形式のキーボードは未対応
+- ビルド：`arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3:USBMode=default,CDCOnBoot=default --libraries firmware/libraries firmware/wireless`（NimBLE-Arduino 2.6.0）
+
 ## 次の段階
 
-- 基板化・ケース
-- 消費電力の実測
-- 無線版（XIAO ESP32S3 + BLE）
+- 無線版：設定ドライブ、iPad での確認、LED 表示
+- Karabiner 互換の拡大（to_if_alone、to_if_held_down、変数によるレイヤー、キーボードごとの設定）
+- 有線版：基板化・ケース、消費電力の実測

@@ -2,7 +2,7 @@
 //
 //   keyboard --Bluetooth LE--> XIAO ESP32S3 --USB-C (power + USB keyboard)--> Mac / iPad
 //
-// Receives boot-protocol reports from a Bluetooth LE keyboard (tested: HHKB Professional
+// Receives report-protocol input reports from a Bluetooth LE keyboard (tested: HHKB Professional
 // HYBRID Type-S), runs them through the shared keymap engine (firmware/libraries/fibula_core)
 // and sends them to the host as a USB keyboard. No config drive yet: keys pass through.
 //
@@ -10,32 +10,47 @@
 // Enter on the keyboard (the ESP32 has no display, so the passkey is fixed).
 // The bond is stored in flash; afterwards the keyboard reconnects on its own.
 //
-// Serial (USB CDC) commands: "c" = forget all bonds.
+// Serial (USB CDC) commands: "c" = forget all bonds, "d" = log every report.
 //
 // Build: board "XIAO_ESP32S3", USB Mode "USB-OTG (TinyUSB)", USB CDC On Boot "Enabled",
 //        libraries NimBLE-Arduino 2.x and fibula_core (--libraries firmware/libraries).
 
+// USB Mode "USB-OTG (TinyUSB)" -> USB keyboard. "Hardware CDC" -> serial only (debug build).
+#if ARDUINO_USB_MODE == 0
+#define FIBULA_USB_HID 1
 #include "USB.h"
 #include "USBHIDKeyboard.h"
+#else
+#define FIBULA_USB_HID 0
+#include "class/hid/hid.h"
+#endif
 #include <NimBLEDevice.h>
 #include "keymap.h"
 
 static const uint32_t PASSKEY = 123456;
 static const NimBLEUUID HID_SERVICE((uint16_t)0x1812);
 static const NimBLEUUID PROTOCOL_MODE((uint16_t)0x2A4E);
-static const NimBLEUUID BOOT_KBD_INPUT((uint16_t)0x2A22);
 static const NimBLEUUID REPORT((uint16_t)0x2A4D);
 
 // XIAO ESP32S3 user LED (orange), active LOW. On = keyboard connected.
 static const uint8_t LED_PIN = LED_BUILTIN;
 
+#if FIBULA_USB_HID
 USBHIDKeyboard usb_kbd;
+#endif
 
 static NimBLEClient *client = nullptr;
 static NimBLEAddress target;
 static volatile bool have_target = false;
 static volatile bool connected = false;
-static QueueHandle_t kbd_queue;  // BLE task -> loop : hid_keyboard_report_t
+struct RxItem {
+  uint16_t handle;
+  uint8_t len;
+  uint8_t data[16];
+};
+static QueueHandle_t kbd_queue;  // BLE task -> loop : RxItem
+static volatile uint32_t rx_count = 0, tx_count = 0;
+static bool debug_rx = false;  // serial "d" toggles per-report logging
 
 class ScanCB : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice *dev) override {
@@ -55,7 +70,8 @@ class ClientCB : public NimBLEClientCallbacks {
   void onDisconnect(NimBLEClient *c, int reason) override {
     Serial.printf("fibula: disconnected reason=0x%x\r\n", reason);
     connected = false;
-    hid_keyboard_report_t empty = {};  // release every key on the host
+    RxItem empty = {};  // release every key on the host
+    empty.len = 8;
     xQueueSend(kbd_queue, &empty, 0);
   }
   uint32_t onPassKeyDisplay(NimBLEConnInfo &info) override {
@@ -64,6 +80,11 @@ class ClientCB : public NimBLEClientCallbacks {
   }
   void onConfirmPasskey(NimBLEConnInfo &info, uint32_t pin) override {
     NimBLEDevice::injectConfirmPasskey(info, true);
+  }
+  bool onConnParamsUpdateRequest(NimBLEClient *c, const ble_gap_upd_params *p) override {
+    Serial.printf("fibula: conn params request itvl=%u-%u latency=%u timeout=%u\r\n", p->itvl_min, p->itvl_max, p->latency,
+                  p->supervision_timeout);
+    return true;
   }
   void onAuthenticationComplete(NimBLEConnInfo &info) override {
     Serial.printf("fibula: auth complete encrypted=%d bonded=%d\r\n", info.isEncrypted(), info.isBonded());
@@ -75,10 +96,12 @@ static ClientCB client_cb;
 
 // Runs in the NimBLE host task: only hand the report over.
 static void on_report(NimBLERemoteCharacteristic *ch, uint8_t *data, size_t len, bool notify) {
-  if (len < sizeof(hid_keyboard_report_t)) return;
-  hid_keyboard_report_t r;
-  memcpy(&r, data, sizeof(r));
-  if (xQueueSend(kbd_queue, &r, 0) != pdTRUE) Serial.printf("fibula: report queue full\r\n");
+  RxItem it = {};
+  it.handle = ch->getHandle();
+  it.len = len > sizeof(it.data) ? sizeof(it.data) : len;
+  memcpy(it.data, data, it.len);
+  rx_count = rx_count + 1;
+  xQueueSend(kbd_queue, &it, 0);  // no Serial here: never block the BLE host task
 }
 
 static bool connect_keyboard() {
@@ -107,20 +130,24 @@ static bool connect_keyboard() {
     client->disconnect();
     return false;
   }
+  // Discover every characteristic (and their descriptors) first, like the probe that worked.
+  for (auto *ch : svc->getCharacteristics(true)) {
+    Serial.printf("fibula: char %s h=%u notify=%d\r\n", ch->getUUID().toString().c_str(), ch->getHandle(), ch->canNotify());
+  }
   // Boot protocol: standard 8-byte reports, same as the wired version.
+  // Report protocol (what Mac/iPad use). HHKB HYBRID stops sending after a few reports in
+  // boot protocol, so boot protocol is not used. Listen on every notifying Report
+  // characteristic; the keyboard input report is the 8-byte one.
   NimBLERemoteCharacteristic *pm = svc->getCharacteristic(PROTOCOL_MODE);
-  NimBLERemoteCharacteristic *bk = svc->getCharacteristic(BOOT_KBD_INPUT);
-  bool boot = false;
-  if (pm && bk) {
-    const uint8_t zero = 0;
-    pm->writeValue(&zero, 1, false);
-    boot = bk->subscribe(true, on_report);
+  if (pm) {
+    const uint8_t one = 1;
+    pm->writeValue(&one, 1, false);
   }
-  if (!boot) {
-    Serial.printf("fibula: keyboard has no boot protocol; not supported yet\r\n");
-    client->disconnect();
-    return false;
+  int subs = 0;
+  for (auto *ch : svc->getCharacteristics()) {
+    if (ch->getUUID() == REPORT && ch->canNotify() && ch->subscribe(true, on_report)) subs++;
   }
+  Serial.printf("fibula: report protocol, %d report characteristics subscribed\r\n", subs);
   Serial.printf("fibula: keyboard ready\r\n");
   connected = true;
   return true;
@@ -129,12 +156,14 @@ static bool connect_keyboard() {
 void setup() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, HIGH);
-  kbd_queue = xQueueCreate(64, sizeof(hid_keyboard_report_t));
+  kbd_queue = xQueueCreate(64, sizeof(RxItem));
 
+#if FIBULA_USB_HID
   USB.manufacturerName("fibula");
   USB.productName("fibula wireless");
   usb_kbd.begin();
   USB.begin();
+#endif
   Serial.begin(115200);
 
   keymap::begin();
@@ -151,15 +180,39 @@ void setup() {
 static void pump_keys() {
   const uint32_t now = millis();
   hid_keyboard_report_t r;
-  while (xQueueReceive(kbd_queue, &r, 0) == pdTRUE) keymap::feed(&r, now);
+  RxItem it;
+  while (xQueueReceive(kbd_queue, &it, 0) == pdTRUE) {
+    if (debug_rx) {
+      Serial.printf("fibula: %lu rx h=%u len=%u :", (unsigned long)now, it.handle, it.len);
+      for (uint8_t i = 0; i < it.len; i++) Serial.printf(" %02x", it.data[i]);
+      Serial.printf("\r\n");
+    }
+    // 8 bytes = keyboard input report (modifiers, reserved, 6 keys). Other reports of the
+    // keyboard (1 byte on HHKB: consumer / system keys) are ignored for now.
+    if (it.len == 8) {
+      memcpy(&r, it.data, sizeof(r));
+      keymap::feed(&r, now);
+    }
+  }
   keymap::tick(now);
-  while (keymap::pop(&r)) usb_kbd.sendReport((KeyReport *)&r);  // same 8-byte layout
+  while (keymap::pop(&r)) {
+#if FIBULA_USB_HID
+    usb_kbd.sendReport((KeyReport *)&r);  // same 8-byte layout
+#endif
+    tx_count = tx_count + 1;
+  }
 }
 
 void loop() {
-  if (Serial.available() && Serial.read() == 'c') {
-    NimBLEDevice::deleteAllBonds();
-    Serial.printf("fibula: bonds cleared\r\n");
+  if (Serial.available()) {
+    const int c = Serial.read();
+    if (c == 'c') {
+      NimBLEDevice::deleteAllBonds();
+      Serial.printf("fibula: bonds cleared\r\n");
+    } else if (c == 'd') {
+      debug_rx = !debug_rx;
+      Serial.printf("fibula: report log %s\r\n", debug_rx ? "on" : "off");
+    }
   }
 
   pump_keys();
@@ -168,7 +221,15 @@ void loop() {
   static uint32_t last_beat = 0;
   if (millis() - last_beat >= 5000) {
     last_beat = millis();
-    Serial.printf("fibula: alive connected=%d bonds=%d\r\n", connected, NimBLEDevice::getNumBonds());
+    int rssi = 0, itvl = 0, lat = 0;
+    if (connected && client) {
+      rssi = client->getRssi();
+      NimBLEConnInfo ci = client->getConnInfo();
+      itvl = ci.getConnInterval();
+      lat = ci.getConnLatency();
+    }
+    Serial.printf("fibula: %lu alive connected=%d rx=%lu tx=%lu rssi=%d itvl=%d latency=%d\r\n", (unsigned long)millis(),
+                  connected, (unsigned long)rx_count, (unsigned long)tx_count, rssi, itvl, lat);
   }
 
   if (connected) {

@@ -4,7 +4,8 @@
 //
 // Keyboard reports are forwarded unchanged (boot protocol, 8-byte reports).
 // Caps Lock / Num Lock LED state from the iPad is forwarded back to the keyboard.
-// process_report() is the hook where thumb-shift (oyayubi shift) conversion will go later.
+// Key conversion (remap, thumb-shift rules) is done by keymap.h on core0, driven by
+// config.txt on the FIBULA USB drive (config_drive.h).
 //
 // Build: arduino-pico core, Board "Seeed XIAO RP2040",
 //        USB Stack "Adafruit TinyUSB", CPU Speed 120 MHz (must be a multiple of 12 MHz),
@@ -19,6 +20,7 @@
 #include "Adafruit_TinyUSB.h"
 #include "pico/util/queue.h"
 #include "hardware/clocks.h"
+#include "keymap.h"
 #include "config_drive.h"
 
 //--------------------------------------------------------------------+
@@ -55,15 +57,6 @@ static volatile bool host_leds_dirty = false;
 static volatile uint8_t keyboards_mounted = 0;  // written by core1
 static volatile uint32_t report_count = 0;      // written by core1
 static volatile bool clock_error = false;       // written by core1
-
-//--------------------------------------------------------------------+
-// Report processing hook (identity for now)
-//--------------------------------------------------------------------+
-
-// Thumb-shift conversion goes here in a later step. For now keys pass unchanged.
-static void process_report(hid_keyboard_report_t const *in, hid_keyboard_report_t *out) {
-  memcpy(out, in, sizeof(hid_keyboard_report_t));
-}
 
 static bool report_has_keys(hid_keyboard_report_t const *r) {
   if (r->modifier) return true;
@@ -112,6 +105,7 @@ void setup() {
 
   Serial.begin(115200);
 
+  keymap::begin();
   config_drive::begin();
 
   // If the device was already enumerated before the HID interface was added,
@@ -174,6 +168,7 @@ void loop() {
     // Not connected to the iPad: drop queued reports so no stale keys burst out later.
     while (queue_try_remove(&kbd_queue, &report)) {
     }
+    keymap::clear_queue();
     return;
   }
 
@@ -185,7 +180,14 @@ void loop() {
     return;
   }
 
-  if (usb_hid.ready() && queue_try_remove(&kbd_queue, &report)) {
+  // Raw keyboard reports -> keymap engine -> output queue -> iPad
+  const uint32_t now = millis();
+  while (queue_try_remove(&kbd_queue, &report)) {
+    keymap::feed(&report, now);
+  }
+  keymap::tick(now);
+
+  if (usb_hid.ready() && keymap::pop(&report)) {
     usb_hid.sendReport(0, &report, sizeof(report));
   }
 }
@@ -311,9 +313,7 @@ void tuh_hid_umount_cb(uint8_t dev_addr, uint8_t instance) {
 void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t const *report, uint16_t len) {
   if (tuh_hid_interface_protocol(dev_addr, instance) == HID_ITF_PROTOCOL_KEYBOARD) {
     if (len >= sizeof(hid_keyboard_report_t)) {
-      hid_keyboard_report_t out;
-      process_report((hid_keyboard_report_t const *)report, &out);
-      if (!queue_try_add(&kbd_queue, &out)) {
+      if (!queue_try_add(&kbd_queue, report)) {
         Serial.printf("fibula: report queue full, dropped\r\n");
       }
       report_count = report_count + 1;

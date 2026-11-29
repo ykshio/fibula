@@ -27,9 +27,9 @@ static volatile uint32_t last_write_ms = 0;
 static volatile bool host_wrote = false;
 
 static const char DEFAULT_CONFIG[] =
-    "# fibula config\r\n"
-    "# This file is read when it is saved to the FIBULA drive.\r\n"
-    "# (format to be defined; nothing here changes behaviour yet)\r\n";
+    "fibula 1\r\n"
+    "# fibula config. Generate it with the web UI and save it to the FIBULA drive.\r\n"
+    "# With no rules, keys pass through unchanged.\r\n";
 
 static int32_t msc_read(uint32_t lba, void *buffer, uint32_t bufsize) {
   const uint32_t n = bufsize / sector_size;
@@ -49,7 +49,6 @@ static void msc_flush() {
   fatfs::disk_ioctl(0, CTRL_SYNC, nullptr);
 }
 
-// Prints config.txt to the debug serial. Placeholder for the real parser.
 static void load_config() {
   File f = FatFS.open(CONFIG_PATH, "r");
   if (!f) {
@@ -57,11 +56,7 @@ static void load_config() {
     return;
   }
   Serial.printf("fibula: loading %s (%u bytes)\r\n", CONFIG_PATH, (unsigned)f.size());
-  while (f.available()) {
-    String line = f.readStringUntil('\n');
-    line.trim();
-    Serial.printf("fibula: config| %s\r\n", line.c_str());
-  }
+  keymap::load(f);
   f.close();
 }
 
@@ -102,15 +97,12 @@ static void begin() {
   usb_msc.setReadWriteCallback(msc_read, msc_write, msc_flush);
   usb_msc.setUnitReady(true);
   usb_msc.begin();
+
+  load_config();
 }
 
 // Call from loop(). Reloads the config once the host has finished writing.
 static void task() {
-  static bool first = true;
-  if (first) {
-    first = false;
-    load_config();
-  }
   if (host_wrote && millis() - last_write_ms >= RELOAD_QUIET_MS) {
     host_wrote = false;
     fatfs::disk_ioctl(0, CTRL_SYNC, nullptr);

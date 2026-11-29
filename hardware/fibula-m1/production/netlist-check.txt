@@ -1,0 +1,1 @@
+netlist check: OK (schematic = board = design.py)

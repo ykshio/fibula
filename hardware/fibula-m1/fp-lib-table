@@ -1,0 +1,3 @@
+(fp_lib_table
+  (lib (name "fibula")(type "KiCad")(uri "${KIPRJMOD}/fibula.pretty")(options "")(descr "fibula local footprints"))
+)

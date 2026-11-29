@@ -35,7 +35,7 @@ jobs:
         run: arduino-cli compile --fqbn "${BOARD}" --output-dir out/blink firmware/blink
 
       - name: Build passthrough (TinyUSB, 120 MHz for PIO-USB, 256KB FS for the config drive)
-        run: arduino-cli compile --fqbn "${BOARD}:freq=120,usbstack=tinyusb,flash=2097152_262144" --warnings default --output-dir out/passthrough firmware/passthrough
+        run: arduino-cli compile --fqbn "${BOARD}:freq=120,usbstack=tinyusb,flash=2097152_262144" --warnings default --libraries firmware/libraries --output-dir out/passthrough firmware/passthrough
 
       - name: Collect UF2
         run: |

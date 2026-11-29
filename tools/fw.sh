@@ -40,7 +40,7 @@ case "$cmd" in
     ;;
   build)
     s="${2:?sketch}"
-    arduino-cli compile --fqbn "$(fqbn "$s")" --warnings default --output-dir "build/$s" "firmware/$s"
+    arduino-cli compile --fqbn "$(fqbn "$s")" --libraries firmware/libraries --warnings default --output-dir "build/$s" "firmware/$s"
     ;;
   flash)
     s="${2:?sketch}"

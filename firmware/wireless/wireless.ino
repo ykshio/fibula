@@ -4,7 +4,8 @@
 //
 // Receives report-protocol input reports from a Bluetooth LE keyboard (tested: HHKB Professional
 // HYBRID Type-S), runs them through the shared keymap engine (firmware/libraries/fibula_core)
-// and sends them to the host as a USB keyboard. No config drive yet: keys pass through.
+// and sends them to the host as a USB keyboard. config.txt lives on the "FIBULA" USB drive
+// (hidden by default; Left Ctrl + Left Shift + Esc shows it), same as the wired version.
 //
 // Pairing: put the keyboard in pairing mode. When it asks for a passkey, type 123456 then
 // Enter on the keyboard (the ESP32 has no display, so the passkey is fixed).
@@ -26,6 +27,9 @@
 #endif
 #include <NimBLEDevice.h>
 #include "keymap.h"
+#if FIBULA_USB_HID
+#include "config_drive_esp32.h"
+#endif
 
 static const uint32_t PASSKEY = 123456;
 static const NimBLEUUID HID_SERVICE((uint16_t)0x1812);
@@ -158,15 +162,15 @@ void setup() {
   digitalWrite(LED_PIN, HIGH);
   kbd_queue = xQueueCreate(64, sizeof(RxItem));
 
+  Serial.begin(115200);
+  keymap::begin();
 #if FIBULA_USB_HID
+  config_drive::begin();  // before USB.begin(): adds the mass storage interface
   USB.manufacturerName("fibula");
   USB.productName("fibula wireless");
   usb_kbd.begin();
   USB.begin();
 #endif
-  Serial.begin(115200);
-
-  keymap::begin();
 
   NimBLEDevice::init("fibula");
   NimBLEDevice::setSecurityAuth(true, true, true);  // bond, MITM, secure connections
@@ -216,7 +220,17 @@ void loop() {
   }
 
   pump_keys();
-  digitalWrite(LED_PIN, connected ? LOW : HIGH);
+#if FIBULA_USB_HID
+  config_drive::task();
+  if (keymap::drive_toggle_requested) {
+    keymap::drive_toggle_requested = false;
+    config_drive::set_visible(!config_drive::visible);
+  }
+  // LED: fast blink = FIBULA drive shown, on = keyboard connected
+  if (config_drive::visible) digitalWrite(LED_PIN, (millis() / 150) % 2 ? LOW : HIGH);
+  else
+#endif
+    digitalWrite(LED_PIN, connected ? LOW : HIGH);
 
   static uint32_t last_beat = 0;
   if (millis() - last_beat >= 5000) {

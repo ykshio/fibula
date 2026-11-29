@@ -1,0 +1,7 @@
+# fibula wireless (XIAO ESP32S3, 8MB flash)
+# nvs keeps the same place as the default table so Bluetooth bonds survive.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x300000,
+ffat,     data, fat,     0x310000, 0x100000,

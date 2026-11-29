@@ -408,7 +408,10 @@ static void init_config(Config &c) {
 }
 
 // Loads config from an open file. On failure the previous config stays active.
-static void load(File &f) {
+// Loads config from anything with available() / read() / readBytesUntil() (an Arduino File,
+// or the small FILE* reader in the wireless firmware).
+template <class Reader>
+static void load(Reader &f) {
   Config &next = (cfg == &cfg_a) ? cfg_b : cfg_a;
   init_config(next);
   char buf[256];

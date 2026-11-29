@@ -164,12 +164,13 @@ Bluetooth キーボード ──BLE──> XIAO ESP32S3 ──USB-C（給電＋U
 - 部品は XIAO ESP32S3 と付属アンテナだけ（はんだ付け不要）。**アンテナは必ずつなぐ**
 - 動作確認：HHKB Professional HYBRID Type-S → Mac
 - ペアリング：キーボードをペアリングモードにすると自動で接続。パスキーを求められたらキーボードで `123456` と Enter。以後は自動で再接続
-- 変換エンジンは有線版と共通（`firmware/libraries/fibula_core`）。設定ドライブはまだないので、今はキーをそのまま通す
+- 変換エンジンは有線版と共通（`firmware/libraries/fibula_core`）。設定ドライブ FIBULA も有線版と同じ使い方（左 Ctrl + 左 Shift + Esc で表示、取り出すと非表示）。表示中は XIAO のオレンジ LED が速く点滅
+- 設定はフラッシュの FAT 領域（1MB、`firmware/wireless/partitions.csv`）に入る。ブロックサイズは 4096 バイト（Mac では確認済み、iPad は未確認）
 - HHKB はブートプロトコルだと数キーで送信が止まるため、レポートプロトコルで受けている。8 バイトの入力レポートだけを使うので、それ以外の形式のキーボードは未対応
 - ビルド：`arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3:USBMode=default,CDCOnBoot=default --libraries firmware/libraries firmware/wireless`（NimBLE-Arduino 2.6.0）
 
 ## 次の段階
 
-- 無線版：設定ドライブ、iPad での確認、LED 表示
+- 無線版：iPad での確認、かなモードの表示
 - Karabiner 互換の拡大（to_if_alone、to_if_held_down、変数によるレイヤー、キーボードごとの設定）
 - 有線版：基板化・ケース、消費電力の実測

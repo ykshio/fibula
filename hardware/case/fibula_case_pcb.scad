@@ -27,8 +27,8 @@ c1_h = 5.8;                   // 100µF 6.3 × 5.4 の実装高さ（座を含�
 pin_out = 4.4;                // 仮定：ピンヘッダの足が裏へ出る長さ（切ればもっと短い）
 
 // ---------- ケース ----------
-bottom_clear = c1_h + 0.5;    // 裏面の 100µF が一番背が高い
-top_clear    = max(xiao_so + xiao_t + usbc_h, xiao_so + xiao_t + usbc_h / 2 + usb_open_h / 2) + 0.7;
+bottom_clear = c1_h + 0.3;    // 裏面の 100µF が一番背が高い
+top_clear    = xiao_so + xiao_t + usbc_h + 0.4;   // XIAO の USB-C の上まで。開口は天板の切り欠きになる
 
 usb_a = [xiao_cx, xiao_so + xiao_t + usbc_h / 2, xiao_y0 - xiao_usb_over];
 usb_b = [10.2, -(bt + usbc_h / 2), j1_front];     // 裏面のレセプタクル

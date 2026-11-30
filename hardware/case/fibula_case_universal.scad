@@ -39,8 +39,8 @@ dip_y1 = bl + dip_over; dip_y0 = dip_y1 - 15;     // DIP キット 20 × 15
 dip_x0 = cx(3) - 10;
 
 // ---------- ケース ----------
-bottom_clear = 2.5;           // はんだ面の配線と足
-top_clear    = tall_h + 0.5;
+bottom_clear = 2.0;           // はんだ面の配線と足（足は 1.5 mm 以下に切る）
+top_clear    = tall_h + 0.3;
 
 usb_a = [cx(3), xiao_so + xiao_t + usbc_h / 2, xiao_y0 - xiao_usb_over];
 usb_b = [cx(3), dip_so + dip_t + usbc_h / 2, dip_y1 + dip_usb_over];

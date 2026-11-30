@@ -52,10 +52,15 @@ module box(x0, y0, z0, x1, y1, z1) {
 // USB の開口（y 方向に壁を貫く角丸の四角）
 module usb_hole(u, y_from, y_to) {
     zc = zt() + u[1];
+    // 開口が天井や底にかかるときは、上（下）へ抜いて切り欠きにする。
+    // ケースの高さをプラグの根元の大きさに合わせなくて済むので、薄くできる。
+    up   = zc + usb_open_h / 2 > ht() - usb_notch_min ? 30 : 0;
+    down = zc - usb_open_h / 2 < floor_t + usb_notch_min ? 30 : 0;
     translate([u[0], y_from, zc]) rotate([-90, 0, 0])
         linear_extrude(y_to - y_from)
             offset(r = usb_open_r) offset(delta = -usb_open_r)
-                square([usb_open_w, usb_open_h], center = true);
+                translate([0, (down - up) / 2])
+                    square([usb_open_w, usb_open_h + up + down], center = true);
 }
 
 module usb_holes() {
@@ -122,6 +127,11 @@ module lid() {
                 box(in_x0() + fit + lip_t, in_y0() + fit + lip_t, ht() - lip_h - 1,
                     in_x1() - fit - lip_t, in_y1() - fit - lip_t, ht() + 1);
                 for (c = lip_cuts) box(c[0], c[1], ht() - lip_h - 1, c[2], c[3], ht() - 0.001);
+                // USB-C の上ではリップを切る（コネクタが天板のすぐ下まで来るため）
+                for (u = [[usb_a, in_y0() - 1, in_y0() + fit + lip_t + 0.5],
+                          [usb_b, in_y1() - fit - lip_t - 0.5, in_y1() + 1]])
+                    box(u[0][0] - usb_open_w / 2, u[1], ht() - lip_h - 1,
+                        u[0][0] + usb_open_w / 2, u[2], ht() - 0.001);
             }
             if (bump > 0) intersection() {
                 bumps(0);

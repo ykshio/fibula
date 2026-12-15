@@ -88,7 +88,9 @@ rule - * e0                   # ルール：<必須の修飾> <あってもよ�
 | ファイル | 中身 |
 |---|---|
 | `firmware/blink/` | 書き込み確認用。本体の RGB LED を 赤→緑→青 と0.5秒ずつ点灯する |
-| `firmware/passthrough/` | 本体。`passthrough.ino`（USB の中継）、`keymap.h`（変換エンジン）、`config_drive.h`（FIBULA ドライブ） |
+| `firmware/passthrough/` | 有線版の本体。`passthrough.ino`（USB の中継）、`config_drive.h`（FIBULA ドライブ） |
+| `firmware/wireless/` | 無線版の本体（XIAO ESP32S3、試作中） |
+| `firmware/libraries/fibula_core/` | 有線・無線共通の変換エンジン `keymap.h` |
 
 構成は arduino-pico コア（earlephilhower）＋ Adafruit TinyUSB ＋ Pico-PIO-USB。
 Adafruit が「PIO-USB でキーボードを受けて本体 USB から HID として出す」公式サンプルをこの構成で出していて、実績が一番多いため。
@@ -174,9 +176,11 @@ Bluetooth キーボード ──BLE──> XIAO ESP32S3 ──USB-C（給電＋U
 - 変換エンジンは有線版と共通（`firmware/libraries/fibula_core`）。設定ドライブ FIBULA も有線版と同じ使い方（左 Ctrl + 左 Shift + Esc で表示、取り出すと非表示）。表示中は XIAO のオレンジ LED が速く点滅
 - 設定はフラッシュの FAT 領域（1MB、`firmware/wireless/partitions.csv`）に入る。ブロックサイズは 4096 バイト（Mac では確認済み、iPad は未確認）
 - HHKB はブートプロトコルだと数キーで送信が止まるため、レポートプロトコルで受けている。8 バイトの入力レポートだけを使うので、それ以外の形式のキーボードは未対応
+- **Apple Magic Keyboard（0x0321）は無線では使えない見込み**。BLE のスキャンに出てこず、Mac 側の表示も Bluetooth Low Energy ではなく Bluetooth（Classic と判断）。ESP32-S3 は BLE 専用。使うなら有線版に USB でつなぐ（未確認）
+- 調査用のシリアルコマンド：`d` で受信レポートと、スキャンで見えた名前付きの機器をログに出す（もう一度で停止）。`c` でペアリング情報を消す
 - ビルド：`arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3:USBMode=default,CDCOnBoot=default --libraries firmware/libraries firmware/wireless`（NimBLE-Arduino 2.6.0）
 
 ## 次の段階
 
-- 無線版：iPad での確認、かなモードの表示
-- 有線版：基板化・ケース、消費電力の実測
+- 無線版：iPad での確認、かなモードの表示、config.txt v2 の実機確認
+- 有線版：config.txt v2 対応ファームウェアの実機確認、小型化（発注用基板は `hardware/fibula-m1/`）、消費電力の実測

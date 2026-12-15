@@ -51,6 +51,7 @@ static NimBLEClient *client = nullptr;
 static NimBLEAddress target;
 static volatile bool have_target = false;
 static volatile bool connected = false;
+static bool debug_rx = false;  // serial "d": log every report and every named device seen
 struct RxItem {
   uint16_t handle;
   uint8_t len;
@@ -58,12 +59,15 @@ struct RxItem {
 };
 static QueueHandle_t kbd_queue;  // BLE task -> loop : RxItem
 static volatile uint32_t rx_count = 0, tx_count = 0;
-static bool debug_rx = false;  // serial "d" toggles per-report logging
 
 class ScanCB : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice *dev) override {
     const bool hid = dev->isAdvertisingService(HID_SERVICE);
     const bool bonded = NimBLEDevice::isBonded(dev->getAddress());
+    if (debug_rx && dev->haveName()) {  // "d": list every named device, to find keyboards that don't advertise HID
+      Serial.printf("fibula: seen %s name=\"%s\" hid=%d appearance=0x%04x rssi=%d\r\n", dev->getAddress().toString().c_str(),
+                    dev->getName().c_str(), hid, dev->haveAppearance() ? dev->getAppearance() : 0, dev->getRSSI());
+    }
     if (!hid && !bonded) return;
     Serial.printf("fibula: found %s name=\"%s\" hid=%d bonded=%d rssi=%d\r\n", dev->getAddress().toString().c_str(),
                   dev->getName().c_str(), hid, bonded, dev->getRSSI());

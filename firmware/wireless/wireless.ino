@@ -35,6 +35,10 @@ static const uint32_t PASSKEY = 123456;
 static const NimBLEUUID HID_SERVICE((uint16_t)0x1812);
 static const NimBLEUUID PROTOCOL_MODE((uint16_t)0x2A4E);
 static const NimBLEUUID REPORT((uint16_t)0x2A4D);
+static const NimBLEUUID DEVICE_INFO((uint16_t)0x180A);
+static const NimBLEUUID PNP_ID((uint16_t)0x2A50);
+static volatile uint16_t kbd_vid = 0, kbd_pid = 0;
+static volatile bool kbd_changed = false;
 
 // XIAO ESP32S3 user LED (orange), active LOW. On = keyboard connected.
 static const uint8_t LED_PIN = LED_BUILTIN;
@@ -47,6 +51,7 @@ static NimBLEClient *client = nullptr;
 static NimBLEAddress target;
 static volatile bool have_target = false;
 static volatile bool connected = false;
+static bool debug_rx = false;  // serial "d": log every report and every named device seen
 struct RxItem {
   uint16_t handle;
   uint8_t len;
@@ -54,12 +59,15 @@ struct RxItem {
 };
 static QueueHandle_t kbd_queue;  // BLE task -> loop : RxItem
 static volatile uint32_t rx_count = 0, tx_count = 0;
-static bool debug_rx = false;  // serial "d" toggles per-report logging
 
 class ScanCB : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice *dev) override {
     const bool hid = dev->isAdvertisingService(HID_SERVICE);
     const bool bonded = NimBLEDevice::isBonded(dev->getAddress());
+    if (debug_rx && dev->haveName()) {  // "d": list every named device, to find keyboards that don't advertise HID
+      Serial.printf("fibula: seen %s name=\"%s\" hid=%d appearance=0x%04x rssi=%d\r\n", dev->getAddress().toString().c_str(),
+                    dev->getName().c_str(), hid, dev->haveAppearance() ? dev->getAppearance() : 0, dev->getRSSI());
+    }
     if (!hid && !bonded) return;
     Serial.printf("fibula: found %s name=\"%s\" hid=%d bonded=%d rssi=%d\r\n", dev->getAddress().toString().c_str(),
                   dev->getName().c_str(), hid, bonded, dev->getRSSI());
@@ -128,6 +136,20 @@ static bool connect_keyboard() {
     client->disconnect();
     return false;
   }
+  // Vendor / product ID (Device Information > PnP ID) so per-keyboard settings can apply.
+  NimBLERemoteService *dis = client->getService(DEVICE_INFO);
+  NimBLERemoteCharacteristic *pnp = dis ? dis->getCharacteristic(PNP_ID) : nullptr;
+  if (pnp) {
+    NimBLEAttValue v = pnp->readValue();  // source(1) vid(2) pid(2) version(2), little endian
+    if (v.size() >= 5) {
+      const uint8_t *d = v.data();
+      kbd_vid = d[1] | (d[2] << 8);
+      kbd_pid = d[3] | (d[4] << 8);
+    }
+  }
+  Serial.printf("fibula: keyboard vid=%04x pid=%04x\r\n", kbd_vid, kbd_pid);
+  kbd_changed = true;
+
   NimBLERemoteService *svc = client->getService(HID_SERVICE);
   if (!svc) {
     Serial.printf("fibula: no HID service\r\n");
@@ -197,6 +219,10 @@ static void pump_keys() {
       memcpy(&r, it.data, sizeof(r));
       keymap::feed(&r, now);
     }
+  }
+  if (kbd_changed) {
+    kbd_changed = false;
+    keymap::set_keyboard(kbd_vid, kbd_pid);
   }
   keymap::tick(now);
   while (keymap::pop(&r)) {

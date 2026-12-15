@@ -63,128 +63,275 @@ function modLetters(list, warn) {
   return s || "-";
 }
 
-// Japanese input-mode condition -> "kana", app conditions handled by option
-function convertConditions(conds, opts) {
-  let cond = "any";
-  for (const c of conds || []) {
-    if (c.type === "input_source_if") {
-      const ids = (c.input_sources || []).map((s) => s.input_mode_id || s.input_source_id || s.language || "");
-      if (ids.some((id) => /Japanese|Kotoeri|^ja$/.test(id))) cond = "kana";
-      else return { skip: `入力ソース条件 ${JSON.stringify(ids)} は再現できない` };
-    } else if (c.type === "frontmost_application_unless") {
-      // "not in app X" -> always apply (the device cannot see apps)
-    } else if (c.type === "frontmost_application_if") {
-      if (opts.appIf !== "always") return { skip: "アプリ指定の条件（frontmost_application_if）はハードでは判定できない" };
-    } else {
-      return { skip: `条件 ${c.type} は未対応` };
-    }
-  }
-  return { cond };
-}
+// ---------------------------------------------------------------------------
+// Conversion to config.txt "fibula 2" (see README "config.txt の書式")
+// ---------------------------------------------------------------------------
+
+const isJapanese = (id) => /Japanese|Kotoeri|^ja$/.test(id);
+const isEnglish = (id) => /keylayout\.(ABC|US|British|Dvorak|Colemak)|^en$/.test(id);
 
 export function listProfiles(json) {
   return (json.profiles || []).map((p, i) => ({ index: i, name: p.name, selected: !!p.selected }));
 }
 
+// Keyboards that the profile mentions (devices[] with a vendor_id).
 export function listDevices(json, profileIndex) {
   const p = json.profiles[profileIndex];
-  return (p.devices || [])
-    .filter((d) => d.identifiers && d.identifiers.vendor_id && d.simple_modifications)
-    .map((d) => ({ vid: d.identifiers.vendor_id, pid: d.identifiers.product_id }));
+  const seen = new Set();
+  const out = [];
+  for (const d of p.devices || []) {
+    const id = d.identifiers || {};
+    if (!id.vendor_id || id.is_pointing_device) continue;
+    const key = `${id.vendor_id}:${id.product_id ?? "*"}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ vid: id.vendor_id, pid: id.product_id ?? null, ignore: !!d.ignore, simple: (d.simple_modifications || []).length });
+  }
+  return out;
 }
 
-// opts: { profile: index, device: {vid,pid} | null, appIf: "skip" | "always", debug: bool }
+const devKey = (vid, pid) => `${vid}:${pid ?? "*"}`;
+
+// opts: { profile, appIf: "skip"|"always", debug, excludeDevices: ["vid:pid", ...] }
 export function convert(json, opts = {}) {
   const warnings = [];
   const skipped = [];
-  const p = json.profiles[opts.profile ?? json.profiles.findIndex((x) => x.selected)] || json.profiles[0];
-  const lines = [];
-  lines.push("fibula 1");
-  lines.push(`# karabiner.json プロファイル「${p.name}」から変換`);
-  if (opts.device) lines.push(`# キーボード vid=${hex4(opts.device.vid)} pid=${hex4(opts.device.pid)} 向けの個別設定を適用`);
+  const profileIndex = opts.profile ?? Math.max(0, json.profiles.findIndex((x) => x.selected));
+  const p = json.profiles[profileIndex];
+  const exclude = new Set(opts.excludeDevices || []);
+  const kbType = (p.virtual_hid_keyboard && (p.virtual_hid_keyboard.keyboard_type_v2 || p.virtual_hid_keyboard.keyboard_type)) || "ansi";
+  const out = [];
+  out.push("fibula 2");
+  out.push(`# karabiner.json プロファイル「${p.name}」から変換`);
 
   const params = (p.complex_modifications && p.complex_modifications.parameters) || {};
-  const threshold = params["basic.simultaneous_threshold_milliseconds"] ?? 50;
-  lines.push(`threshold ${threshold}`);
-  lines.push("kana_on 90");
-  lines.push("kana_off 91");
-  if (opts.debug) lines.push("debug 1");
+  out.push(`threshold ${params["basic.simultaneous_threshold_milliseconds"] ?? 50}`);
+  out.push(`alone_timeout ${params["basic.to_if_alone_timeout_milliseconds"] ?? 1000}`);
+  out.push(`held_threshold ${params["basic.to_if_held_down_threshold_milliseconds"] ?? 500}`);
+  out.push("kana_on 90");
+  out.push("kana_off 91");
+  if (opts.debug) out.push("debug 1");
 
-  // simple_modifications: global, overridden per key by the chosen device's list
-  const simple = new Map();
-  const addSimple = (list, where) => {
-    for (const m of list || []) {
-      const from = m.from && m.from.key_code;
-      const to = m.to && m.to[0];
-      if (!from) continue;
-      simple.set(from, { to, where });
+  // devices
+  const devices = []; // {vid, pid, n}
+  const devNum = (vid, pid) => {
+    if (exclude.has(devKey(vid, pid))) return 0;
+    let d = devices.find((x) => x.vid === vid && x.pid === pid);
+    if (!d) {
+      if (devices.length >= 8) return -1;
+      d = { vid, pid, n: devices.length + 1, ignore: false };
+      devices.push(d);
     }
+    return d.n;
   };
-  addSimple(p.simple_modifications, "全体");
-  if (opts.device) {
-    const d = (p.devices || []).find(
-      (d) => d.identifiers && d.identifiers.vendor_id === opts.device.vid && d.identifiers.product_id === opts.device.pid && d.simple_modifications,
-    );
-    if (d) addSimple(d.simple_modifications, "キーボード個別");
+  for (const d of p.devices || []) {
+    const id = d.identifiers || {};
+    if (!id.vendor_id || id.is_pointing_device) continue;
+    const n = devNum(id.vendor_id, id.product_id ?? null);
+    if (n > 0 && d.ignore) devices[n - 1].ignore = true;
   }
-  for (const [from, { to }] of simple) {
-    if (!to || !to.key_code) {
-      skipped.push(`単純置換 ${from} → ${JSON.stringify(to)}（キーボードとして送れない出力）`);
-      continue;
+
+  // variables: 0 = kana (input source), others by name
+  const varIds = new Map();
+  const varVals = new Map();
+  const varId = (name) => {
+    if (!varIds.has(name)) {
+      if (varIds.size >= 15) return -1;
+      varIds.set(name, varIds.size + 1);
     }
-    if (to.key_code === from) continue;
-    if (!(from in HID) || !(to.key_code in HID)) {
-      warnings.push(`未知のキー名: ${from} → ${to.key_code}`);
-      continue;
-    }
-    lines.push(`remap ${hex(HID[from])} ${hex(HID[to.key_code])}  # ${from} -> ${to.key_code}`);
+    return varIds.get(name);
+  };
+  const varVal = (name, v) => {
+    if (typeof v === "boolean") return v ? 1 : 0;
+    if (Number.isInteger(v) && v >= 0 && v <= 255) return v;
+    // strings / other numbers: number them per variable
+    const m = varVals.get(name) || new Map();
+    varVals.set(name, m);
+    const k = JSON.stringify(v);
+    if (!m.has(k)) m.set(k, m.size + 1);
+    return m.get(k);
+  };
+
+  // simple_modifications
+  const remapLines = [];
+  const simpleLine = (where, m, label) => {
+    const from = m.from && m.from.key_code;
+    const to = m.to && m.to[0];
+    if (!from) { skipped.push(`${label}: キー以外の入力 ${JSON.stringify(m.from)}`); return; }
+    if (!to || !to.key_code) { skipped.push(`${label}: ${from} → ${JSON.stringify(to)}（キーボードとして送れない出力）`); return; }
+    if (!(from in HID) || !(to.key_code in HID)) { warnings.push(`${label}: 未知のキー名 ${from} → ${to.key_code}`); return; }
+    remapLines.push(`remap ${where} ${hex(HID[from])} ${hex(HID[to.key_code])}  # ${from} -> ${to.key_code}`);
+  };
+  for (const m of p.simple_modifications || []) {
+    if (m.to && m.to[0] && m.to[0].key_code === m.from?.key_code) continue;
+    simpleLine("*", m, "単純置換（全体）");
+  }
+  for (const d of p.devices || []) {
+    const id = d.identifiers || {};
+    if (!id.vendor_id || id.is_pointing_device || !d.simple_modifications) continue;
+    const n = devNum(id.vendor_id, id.product_id ?? null);
+    if (n <= 0) continue;
+    for (const m of d.simple_modifications) simpleLine(String(n), m, `単純置換（キーボード ${n}）`);
   }
 
   // complex_modifications
+  const ruleLines = [];
   for (const rule of (p.complex_modifications && p.complex_modifications.rules) || []) {
-    let n = 0;
-    const before = lines.length;
-    lines.push(`# ${rule.description}`);
+    const before = ruleLines.length;
+    ruleLines.push(`# ${rule.description}`);
     for (const m of rule.manipulators || []) {
       const label = `「${rule.description}」${m.description ? " / " + m.description : ""}`;
-      const warn = (w) => warnings.push(`${label}: ${w}`);
-      if (m.type !== "basic") { skipped.push(`${label}: type=${m.type}`); continue; }
-      const extra = Object.keys(m).filter((k) => !["type", "from", "to", "conditions", "description"].includes(k));
-      if (extra.length) { skipped.push(`${label}: ${extra.join(", ")} は未対応`); continue; }
-      const c = convertConditions(m.conditions, opts);
-      if (c.skip) { skipped.push(`${label}: ${c.skip}`); continue; }
+      const r = convertManipulator(m, { opts, kbType, devNum, varId, varVal, warn: (w) => warnings.push(`${label}: ${w}`) });
+      if (r.skip) skipped.push(`${label}: ${r.skip}`);
+      else ruleLines.push(...r.lines);
+    }
+    if (ruleLines.length === before + 1) ruleLines.length = before; // nothing converted
+  }
 
-      const f = m.from || {};
-      let keys;
-      if (f.simultaneous) {
-        if (f.simultaneous.length !== 2) { skipped.push(`${label}: 3キー以上の同時押し`); continue; }
-        if (f.simultaneous_options) warn("simultaneous_options は無視");
-        keys = f.simultaneous.map((k) => k.key_code);
-      } else {
-        keys = [f.key_code];
+  for (const d of devices) {
+    out.push(`device ${d.n} ${hex4(d.vid)} ${d.pid == null ? "ffff" : hex4(d.pid)}${d.ignore ? " ignore" : ""}`);
+  }
+  for (const [name, id] of varIds) out.push(`# v${id} = ${name}`);
+  out.push(...remapLines, ...ruleLines);
+  return { text: out.join("\r\n") + "\r\n", warnings, skipped, profile: p.name, devices };
+}
+
+const UNSUPPORTED_TO = ["shell_command", "consumer_key_code", "pointing_button", "select_input_source", "mouse_key",
+  "software_function", "sticky_modifier", "apple_vendor_keyboard_key_code", "apple_vendor_top_case_key_code",
+  "generic_desktop", "send_user_command"];
+
+function convertManipulator(m, ctx) {
+  const { opts, kbType, devNum, varId, varVal, warn } = ctx;
+  if (m.type !== "basic") return { skip: `type=${m.type}` };
+  const known = ["type", "from", "to", "to_if_alone", "to_if_held_down", "to_after_key_up", "to_delayed_action",
+    "conditions", "description", "parameters"];
+  const extra = Object.keys(m).filter((k) => !known.includes(k));
+  if (extra.length) return { skip: `${extra.join(", ")} は未対応` };
+
+  // conditions
+  const ifs = [];
+  for (const c of m.conditions || []) {
+    const t = c.type;
+    if (t === "frontmost_application_unless") continue; // the device cannot see apps: always true
+    if (t === "frontmost_application_if") {
+      if (opts.appIf === "always") continue;
+      return { skip: "アプリ指定の条件はハードでは判定できない" };
+    }
+    if (t === "input_source_if" || t === "input_source_unless") {
+      const ids = (c.input_sources || []).map((s) => s.input_mode_id || s.input_source_id || s.language || "");
+      let kana;
+      if (ids.some(isJapanese)) kana = 1;
+      else if (ids.length && ids.every(isEnglish)) kana = 0;
+      else return { skip: `入力ソース条件 ${JSON.stringify(ids)} は再現できない` };
+      const want = t === "input_source_if" ? kana : 1 - kana;
+      ifs.push(`v0=${want}`);
+      continue;
+    }
+    if (t === "variable_if" || t === "variable_unless") {
+      const id = varId(c.name);
+      if (id < 0) return { skip: "変数が多すぎる（15個まで）" };
+      ifs.push(`v${id}${t === "variable_if" ? "=" : "!"}${varVal(c.name, c.value)}`);
+      continue;
+    }
+    if (t === "device_if" || t === "device_unless") {
+      const ns = [];
+      for (const id of c.identifiers || []) {
+        if (!id.vendor_id) return { skip: "vendor_id のない device 条件は未対応" };
+        const n = devNum(id.vendor_id, id.product_id ?? null);
+        if (n < 0) return { skip: "キーボードが多すぎる（8台まで）" };
+        if (n > 0) ns.push(n);
       }
-      if (keys.some((k) => !(k in HID))) { skipped.push(`${label}: 未知のキー ${keys.join("+")}`); continue; }
-      const mand = modLetters(f.modifiers && f.modifiers.mandatory, warn);
-      const opt = modLetters(f.modifiers && f.modifiers.optional, warn);
+      if (t === "device_if") {
+        if (!ns.length) return { skip: "対象のキーボードを除外したため適用されない" };
+        ifs.push(`d${ns.join(",")}`);
+      } else if (ns.length) {
+        ifs.push(`d!${ns.join(",")}`);
+      }
+      continue;
+    }
+    if (t === "keyboard_type_if" || t === "keyboard_type_unless") {
+      const hit = (c.keyboard_types || []).includes(kbType);
+      if ((t === "keyboard_type_if") !== hit) return { skip: `キーボード種別の条件（${kbType}）に合わない` };
+      continue;
+    }
+    return { skip: `条件 ${t} は未対応` };
+  }
+  if (ifs.length > 4) return { skip: "条件が5個以上" };
 
-      const outs = [];
-      let bad = false;
-      for (const t of m.to || []) {
-        if (!t.key_code || !(t.key_code in HID)) { bad = true; break; }
+  // from
+  const f = m.from || {};
+  let keys;
+  if (f.simultaneous) {
+    if (f.simultaneous.length !== 2) return { skip: "3キー以上の同時押し" };
+    if (f.simultaneous_options) warn("simultaneous_options は無視");
+    keys = f.simultaneous.map((k) => k.key_code);
+  } else if (f.key_code) {
+    keys = [f.key_code];
+  } else {
+    return { skip: `キー以外の入力 ${JSON.stringify(f)}` };
+  }
+  if (keys.some((k) => !(k in HID))) return { skip: `未知のキー ${keys.join("+")}` };
+  const mand = modLetters(f.modifiers && f.modifiers.mandatory, warn);
+  const opt = modLetters(f.modifiers && f.modifiers.optional, warn);
+  if (mand === "*") return { skip: "mandatory: any は未対応" };
+
+  // to lists
+  const conv = (list, name) => {
+    const acts = [];
+    let repeat = true;
+    for (const t of list || []) {
+      if (t.set_variable) {
+        const id = varId(t.set_variable.name);
+        if (id < 0) return { error: "変数が多すぎる（15個まで）" };
+        if (t.set_variable.type === "unset") acts.push(`v${id}=0`);
+        else acts.push(`v${id}=${varVal(t.set_variable.name, t.set_variable.value)}`);
+        continue;
+      }
+      if (t.key_code) {
+        if (!(t.key_code in HID)) return { error: `未知のキー ${t.key_code}` };
         let mods = 0;
         for (const md of t.modifiers || []) mods |= MOD_BITS[md] || 0;
-        outs.push(mods ? `${hex(mods)}:${hex(HID[t.key_code])}` : hex(HID[t.key_code]));
+        let key = HID[t.key_code];
+        if (key >= 0xe0) { mods |= 1 << (key - 0xe0); key = 0; } // a modifier key as output
+        acts.push(mods ? `${hex(mods)}:${hex(key)}` : hex(key));
+        repeat = t.repeat !== false;
+        if (t.hold_down_milliseconds) warn(`${name}: hold_down_milliseconds は無視`);
+        continue;
       }
-      if (bad || outs.length === 0) { skipped.push(`${label}: キー以外の出力（shell_command など）`); continue; }
-      if (outs.length > 6) { skipped.push(`${label}: 出力が7キー以上`); continue; }
-
-      const desc = m.description ? `  # ${m.description}` : `  # ${keys.join("+")}`;
-      lines.push(`rule ${c.cond} ${mand} ${opt} ${keys.map((k) => hex(HID[k])).join("+")} > ${outs.join(" ")}${desc}`);
-      n++;
+      const what = UNSUPPORTED_TO.find((k) => k in t) || Object.keys(t).join(",");
+      warn(`${name}: ${what} は送れないので省略`);
     }
-    if (n === 0) lines.length = before; // drop empty rule headers
+    return { acts, repeat };
+  };
+  const to = conv(m.to, "to");
+  const alone = conv(m.to_if_alone, "to_if_alone");
+  const held = conv(m.to_if_held_down, "to_if_held_down");
+  const up = conv(m.to_after_key_up, "to_after_key_up");
+  for (const x of [to, alone, held, up]) if (x.error) return { skip: x.error };
+  if (m.to_delayed_action) warn("to_delayed_action は無視");
+  if (!to.acts.length && !alone.acts.length && !held.acts.length && !up.acts.length) {
+    return { skip: "送れる出力がない（shell_command など）" };
   }
-  return { text: lines.join("\r\n") + "\r\n", warnings, skipped, profile: p.name };
+  if (keys.length === 2 && (alone.acts.length || held.acts.length || up.acts.length)) {
+    warn("同時押しの to_if_alone / to_if_held_down / to_after_key_up は無視");
+    alone.acts = held.acts = up.acts = [];
+  }
+  const total = to.acts.length + alone.acts.length + held.acts.length + up.acts.length;
+  if (total > 16) return { skip: "出力が多すぎる（16個まで）" };
+
+  const lines = [`rule ${mand} ${opt} ${keys.map((k) => hex(HID[k])).join("+")}  # ${m.description || keys.join("+")}`];
+  if (ifs.length) lines.push(` if ${ifs.join(" ")}`);
+  const pm = m.parameters || {};
+  const param = [];
+  if (pm["basic.simultaneous_threshold_milliseconds"]) param.push(`sim ${pm["basic.simultaneous_threshold_milliseconds"]}`);
+  if (pm["basic.to_if_alone_timeout_milliseconds"]) param.push(`alone ${pm["basic.to_if_alone_timeout_milliseconds"]}`);
+  if (pm["basic.to_if_held_down_threshold_milliseconds"]) param.push(`held ${pm["basic.to_if_held_down_threshold_milliseconds"]}`);
+  if (param.length) lines.push(` param ${param.join(" ")}`);
+  if (to.acts.length || !to.repeat) lines.push(` to ${to.acts.join(" ")}${to.repeat ? "" : " norepeat"}`.replace("to  norepeat", "to norepeat"));
+  if (alone.acts.length) lines.push(` alone ${alone.acts.join(" ")}`);
+  if (held.acts.length) lines.push(` held ${held.acts.join(" ")}`);
+  if (up.acts.length) lines.push(` up ${up.acts.join(" ")}`);
+  return { lines };
 }
 
 function hex4(n) {

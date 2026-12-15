@@ -49,7 +49,7 @@
   <section>
     <h2><span class="step">1</span> karabiner.json を選ぶ</h2>
     <input type="file" id="file" accept=".json,application/json">
-    <p class="muted">Mac では <code>~/.config/karabiner/karabiner.json</code> にあります。</p>
+    <p class="muted">Mac では <code>~/.config/karabiner/karabiner.json</code> にあります。対応：単純な入れ替え（キーボード個別も）、basic ルールの to / to_if_alone / to_if_held_down / to_after_key_up、2キー同時押し、変数（レイヤー）、キーボード条件。</p>
     <p id="fileErr" class="err" hidden></p>
   </section>
 
@@ -61,8 +61,8 @@
         <select id="profile"></select>
       </div>
       <div>
-        <label for="device">キーボード個別の設定</label>
-        <select id="device"></select>
+        <label>キーボード個別の設定（Karabiner の Devices）</label>
+        <div id="devices" class="muted"></div>
       </div>
     </div>
     <div class="row">
@@ -84,6 +84,7 @@
   <section id="result" hidden>
     <h2><span class="step">3</span> 結果</h2>
     <div class="summary">
+      <span>キーボード <b id="nDev">0</b></span>
       <span>キーの入れ替え <b id="nRemap">0</b></span>
       <span>ルール <b id="nRule">0</b></span>
       <span>スキップ <b id="nSkip">0</b></span>
@@ -97,9 +98,9 @@
   <section>
     <h2>fibula への入れ方</h2>
     <ol class="howto">
-      <li>fibula を Mac か iPad につなぐと <b>FIBULA</b> というドライブが出ます</li>
+      <li>fibula を Mac か iPad につなぎ、キーボードで <b>左 Ctrl + 左 Shift + Esc</b> を押すと <b>FIBULA</b> というドライブが出ます</li>
       <li>ダウンロードした <code>config.txt</code> を FIBULA に上書きで保存します（iPad は「ファイル」アプリで移動）</li>
-      <li>約 1.5 秒で読み込まれます。抜き差しは不要です</li>
+      <li>約 1.5 秒で読み込まれます。Finder で取り出すか、もう一度 左 Ctrl + 左 Shift + Esc でドライブは隠れます</li>
     </ol>
     <p class="muted">親指シフトのルールは「かなモード」のときだけ効きます。fibula は OS の入力モードを見られないので、かなキー / 英数キーで切り替えてください（本体 LED：青 = かな、緑 = 英数）。</p>
   </section>
@@ -138,9 +139,16 @@ $("file").addEventListener("change", async (e) => {
 
 function fillDevices() {
   const devs = listDevices(json, +$("profile").value);
-  $("device").innerHTML =
-    `<option value="">使わない（全体の設定だけ）</option>` +
-    devs.map((d) => `<option value="${d.vid}:${d.pid}">vid ${hex4(d.vid)} / pid ${hex4(d.pid)}${name(d)}</option>`).join("");
+  $("devices").innerHTML = devs.length
+    ? devs
+        .map((d) => {
+          const key = `${d.vid}:${d.pid ?? "*"}`;
+          const what = d.ignore ? "変換しない（ignore）" : `個別の入れ替え ${d.simple} 件`;
+          return `<label class="check"><input type="checkbox" data-dev="${key}" checked> vid ${hex4(d.vid)} / pid ${d.pid == null ? "全部" : hex4(d.pid)}${name(d)} — ${what}</label>`;
+        })
+        .join("")
+    : "なし";
+  for (const el of document.querySelectorAll("[data-dev]")) el.addEventListener("input", update);
 }
 
 function setThresholdDefault() {
@@ -150,19 +158,19 @@ function setThresholdDefault() {
 }
 
 $("profile").addEventListener("change", () => { fillDevices(); setThresholdDefault(); update(); });
-for (const id of ["device", "threshold", "appIf", "debug"]) $(id).addEventListener("input", update);
+for (const id of ["threshold", "appIf", "debug"]) $(id).addEventListener("input", update);
 
 let current = null;
 function update() {
   if (!json) return;
-  const dv = $("device").value;
-  const device = dv ? { vid: +dv.split(":")[0], pid: +dv.split(":")[1] } : null;
-  const r = convert(json, { profile: +$("profile").value, device, appIf: $("appIf").value, debug: $("debug").checked });
+  const excludeDevices = [...document.querySelectorAll("[data-dev]")].filter((el) => !el.checked).map((el) => el.dataset.dev);
+  const r = convert(json, { profile: +$("profile").value, excludeDevices, appIf: $("appIf").value, debug: $("debug").checked });
   // threshold override
   const t = parseInt($("threshold").value, 10);
   if (t > 0) r.text = r.text.replace(/^threshold \d+/m, `threshold ${t}`);
   current = r;
   $("nRemap").textContent = (r.text.match(/^remap /gm) || []).length;
+  $("nDev").textContent = r.devices.length;
   $("nRule").textContent = (r.text.match(/^rule /gm) || []).length;
   $("nSkip").textContent = r.skipped.length;
   $("skipList").innerHTML = r.skipped.map((s) => `<li>${esc(s)}</li>`).join("");

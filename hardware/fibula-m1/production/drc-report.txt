@@ -1,13 +1,23 @@
-** Drc report for /home/user/fibula/hardware/fibula-m1/fibula-m1.kicad_pcb **
-** Created on 2026-11-29 14:45:13 **
+** Drc report for fibula-m1.kicad_pcb **
+** Created on 2026-12-20T01:29:24 **
+** Report includes: Errors, Warnings, Exclusions **
 
 ** Found 1 DRC violations **
-[lib_footprint_mismatch]: Footprint 'USB_C_Receptacle_HRO_TYPE-C-31-M-12' does not match copy in library 'Connector_USB'.
-    Local override; Severity: warning
-    @(110.2000 mm, 125.6000 mm): Footprint J1
+[lib_footprint_mismatch]: フットプリント 'USB_C_Receptacle_HRO_TYPE-C-31-M-12' が、ライブラリ 'Connector_USB' のコピーと一致しません
+    Local override; warning
+    @(110.2000 mm, 126.7500 mm): フットプリント J1
 
 ** Found 0 unconnected pads **
 
 ** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - PTH inside courtyard
+    - NPTH inside courtyard
+    - Footprint component type doesn't match footprint pads
 
 ** End of Report **

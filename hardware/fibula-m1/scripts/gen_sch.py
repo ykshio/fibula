@@ -14,7 +14,6 @@ sys.path.insert(0, HERE)
 from design import PROJECT, PARTS, NETS, NO_CONNECT, pin_net  # noqa: E402
 
 PRJ = os.path.dirname(HERE)
-SYSLIB = "/usr/share/kicad/symbols"
 NS = uuid.UUID("6f1b2a51-6a8e-4d0c-9a39-0f1b0a1a0001")
 
 
@@ -47,10 +46,8 @@ def extract_symbol(path, name):
 
 
 def lib_symbol(lib_id):
-    lib, name = lib_id.split(":")
-    path = os.path.join(PRJ, "fibula.kicad_sym") if lib == "fibula" else os.path.join(SYSLIB, lib + ".kicad_sym")
-    blk = extract_symbol(path, name)
-    blk = blk.replace('(symbol "%s"' % name, '(symbol "%s"' % lib_id, 1)
+    # symbols.cache holds the KiCad 7 symbols used here, so any later KiCad gives the same schematic
+    blk = extract_symbol(os.path.join(HERE, "symbols.cache"), lib_id)
     pins = []
     for m in re.finditer(r'\(pin \w+ \w+\s*\(at ([-\d.]+) ([-\d.]+) (\d+)\).*?\(number "([^"]+)"', blk, re.S):
         pins.append((m.group(4), float(m.group(1)), float(m.group(2)), int(m.group(3))))
@@ -80,7 +77,7 @@ def main():
     out.append('(kicad_sch (version 20230121) (generator eeschema)')
     out.append('  (uuid %s)' % ROOT)
     out.append('  (paper "A4")')
-    out.append('  (title_block (title "fibula M1 wired relay") (date "2026-11-29") (rev "A")'
+    out.append('  (title_block (title "fibula M1 wired relay") (date "2026-12-20") (rev "B")'
                ' (comment 1 "XIAO RP2040 USB host (PIO-USB on GPIO1/GPIO2) -> keyboard USB-C")'
                ' (comment 2 "J1 is a source port: CC pulled up with Rp 56k, VBUS from XIAO 5V via F1"))')
     libs, pinmap = {}, {}
@@ -149,7 +146,7 @@ def main():
         (25.4, 152.4, "U1 D7=GPIO1 is D+, D8=GPIO2 is D- (Pico-PIO-USB needs D- = D+ + 1)."),
         (25.4, 157.48, "J1 acts as a USB host port (source): Rp 56k on each CC to VBUS = Default USB power."),
         (25.4, 162.56, "R3/R4 15k are the USB 2.0 host pull-downs (breadboard used 22k; both work)."),
-        (25.4, 167.64, "All SMD parts on the bottom side for one-side JLCPCB assembly; U1 hand-soldered on top."),
+        (25.4, 167.64, "All parts on the top side (one-side JLCPCB assembly); U1 hand-soldered flat on its castellated edge."),
     ]
     for x, y, t in notes:
         items.append('  (text "%s" (at %s %s 0) %s (justify left bottom)) (uuid %s))' % (

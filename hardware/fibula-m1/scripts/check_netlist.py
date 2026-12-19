@@ -5,17 +5,36 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from design import NETS
 import pcbnew
 PRJ = os.path.dirname(HERE)
-s = open(sys.argv[1]).read()
+
+
+def parse(text):
+    st = [[]]
+    for t in re.findall(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()]+', text):
+        if t == "(":
+            st.append([])
+        elif t == ")":
+            x = st.pop()
+            st[-1].append(x)
+        else:
+            st[-1].append(t.strip('"'))
+    return st[0][0]
+
+
+def kids(n, k):
+    return [c for c in n if isinstance(c, list) and c and c[0] == k]
+
+
 sch = {}
-for m in re.finditer(r'\(net \(code "?\d+"?\) \(name "([^"]+)"\)(.*?)\)\s*(?=\(net |\)\s*\)\s*$)', s, re.S):
-    if not m.group(1).startswith("unconnected"):
-        sch[m.group(1).lstrip("/")] = set(re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"', m.group(2)))
+for net in kids(kids(parse(open(sys.argv[1]).read()), "nets")[0], "net"):
+    name = kids(net, "name")[0][1]
+    if not name.startswith("unconnected"):
+        sch[name.lstrip("/")] = {(kids(n, "ref")[0][1], kids(n, "pin")[0][1]) for n in kids(net, "node")}
 b = pcbnew.LoadBoard(os.path.join(PRJ, "fibula-m1.kicad_pcb"))
 pcb = {}
 for fp in b.GetFootprints():
     for pad in fp.Pads():
         n = pad.GetNetname()
-        if n:
+        if n and not n.startswith("unconnected"):
             pcb.setdefault(n, set()).add((fp.GetReference(), pad.GetNumber()))
 want = {k: set(v) for k, v in NETS.items()}
 ok = True

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn KiCad's position file into JLCPCB's BOM and CPL (placement) CSVs.
 
-usage: jlc_bom_cpl.py kicad-pos-bottom.csv OUTDIR
+usage: jlc_bom_cpl.py kicad-pos-top.csv OUTDIR
 Only parts with an LCSC number are written; U1 (XIAO) is hand-soldered.
 """
 import csv

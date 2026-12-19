@@ -1,96 +1,51 @@
-# fibula M1（有線版）基板
+# fibula M1（有線版）基板 rev B とケース
 
-XIAO RP2040 を USB ホストにして、キーボードを USB-C でつなぐ中継基板。
-ブレッドボード版と同じ回路を、JLCPCB に発注できる形にしたもの。
+XIAO RP2040 を USB ホストにして、キーボードを USB-C でつなぐ中継基板。部品をすべて表に並べ、2つの USB-C の高さをほぼ揃えた。
 
-![表](docs/pcb-top.png) ![裏（下から見た図）](docs/pcb-bottom.png)
+![完成イメージ](docs/image-kb.jpg) ![分解図](docs/image-explode.jpg)
+
+**基板もケースも、まだ実物では試していない。**
 
 ## 寸法
 
-- 外形：**20.4 × 28.75 mm**、角 R1、2層、板厚は 1.6 mm 想定
-- USB-C（キーボード側）は下辺から 0.5 mm はみ出す。XIAO の USB-C は上辺側
-- 取り付け穴：**M2 用 φ2.2 の穴が2つ**（メッキなし）。座標 (2.2, 25.5) と (18.2, 25.5)、XIAO より下の帯にある
+- 基板：20.4 × 29.2 mm、2層、1.6 mm 厚
+- ケース：24.1 × 32.9 × 9.2 mm、ネジなし（ふたを押し込む）
+- 2つの USB-C の高さの差：1.0 mm（XIAO の基板の厚さ分）
+
+rev A（部品が裏面、ネジ穴あり）は git の履歴（a4ee885）にある。
 
 ## 回路
 
-| 部品 | 値 | 役割 |
-|---|---|---|
-| U1 | XIAO RP2040 | D7(GPIO1)=D+、D8(GPIO2)=D−。Pico-PIO-USB は D− = D+ + 1 が必要 |
-| R1, R2 | 22Ω | D+ / D− の直列抵抗 |
-| R3, R4 | 15kΩ | USB 2.0 ホストのプルダウン（ブレッドボードは 22k。どちらでも動く） |
-| R5, R6 | 56kΩ | CC1 / CC2 を VBUS へプルアップ（Rp）。Type-C のソース、Default USB 電力の規定値 |
-| F1 | 500mA PTC | XIAO 5V → キーボード VBUS の保護 |
-| C1 | 100µF 16V | キーボード VBUS の平滑 |
-| J1 | USB-C 16P | キーボード接続口。シールドは GND |
-
-ブレッドボード版との違いは2点：CC の 47k+10k を規格どおりの 56k に、D± プルダウンを 22k から 15k に変えた。
-
-回路図：[docs/schematic.pdf](docs/schematic.pdf)
-
-## 作り方の方針
-
-- **おすすめ：JLCPCB の Economic PCBA で裏面だけ実装してもらう。**
-  SMD 部品（J1 含む）はすべて裏面に置いたので、片面実装で済む。XIAO は表に自分ではんだ付けする。
-- **もう一つ：基板だけ頼んで全部手はんだ。** 同じファイルでそのまま発注できる。0805 と 1206 なので手はんだも楽。
-  ただし J1（USB-C）のピッチは 0.5 mm で、ここだけは少し手間。
-
-XIAO のフットプリントはスルーホール（ピンヘッダ付きの XIAO をそのまま挿せる）と、
-キャスタレーション（XIAO を直接面付け）の両方に対応している。
-
-## 部品表（LCSC 型番）
-
-| 部品 | LCSC | 型番 | JLC の区分 |
+| 部品 | 値 | LCSC | 役割 |
 |---|---|---|---|
-| J1 | C165948 | HRO TYPE-C-31-M-12 | 未確認（Extended の可能性） |
-| R1, R2 | C17561 | 0805W8F220JT5E | Basic |
-| R3, R4 | C17475 | 0805W8F1502T5E | Basic |
-| R5, R6 | C17756 | 0805W8F5602T5E | Extended |
-| F1 | C163512 | Littelfuse 1206L050YR | 未確認 |
-| C1 | C99838 | RVE1C101M0605 | Extended |
+| U1 | XIAO RP2040 | （自分で用意） | D7(GPIO1)=D+、D8(GPIO2)=D− |
+| J1 | USB-C 16P | C165948 | キーボード側。シールドは GND |
+| R1, R2 | 22Ω 0402 | C25092 | D+ / D− の直列抵抗 |
+| R3, R4 | 15kΩ 0402 | C25756 | D+ / D− のプルダウン |
+| R5, R6 | 56kΩ 0402 | C25796 | CC1 / CC2 のプルアップ |
+| F1 | 500mA PTC 1206 | C163512 | 5V → キーボード VBUS の保護 |
+| C1 | 100µF 10V タンタル B | C7196 | VBUS の平滑。**＋が XIAO 側** |
 
-U1（XIAO）は JLC の部品表に入れていない。
+ユニバーサル基板で動いた回路との違いは、プルダウン 22k → 15k、CC 47k → 56k（どちらも USB の標準値）と、100µF の種類。
 
-## 発注のしかた（参考）
+## 発注（JLCPCB）
 
 1. `production/fibula-m1-gerber.zip` をアップロード（2層、1.6 mm）
-2. PCB Assembly を選び、**Bottom Side** を指定
-3. BOM に `production/fibula-m1-bom.csv`、CPL に `production/fibula-m1-cpl.csv` を渡す
-4. 部品配置のプレビューで、**J1 と C1 の向き**を必ず確認する（裏面の回転は JLC の解釈とずれることがある）
+2. PCB Assembly で **Top Side** を選び、`production/` の bom.csv と cpl.csv を渡す
+3. 配置プレビューで向きを必ず確認する（JLC と KiCad で回転の基準が違う部品がある）
+   - **C1：帯（＋）が XIAO 側**。逆だと発熱・発火のおそれがある
+   - **J1：口が基板の外（KEYBOARD 側）**
+   - 正しい向きは `docs/render-top.png` と `docs/image-board.jpg`
+4. XIAO は届いてから、ピンヘッダを付けずに基板へ直接はんだ付けする
 
-### 費用の目安（2026-11-29 に JLCPCB の公開ページで見た範囲）
+## ケース
 
-- 基板：2層なら5枚 $2 から
-- Economic PCBA：セットアップ $8.18、ステンシル $1.53、Extended 部品1種ごとに $3.07（ここでは3〜5種）
-- J1 の固定脚4本はスルーホールなので、手はんだ費（1注文 $3.58 と1ジョイントあたり約 $0.016）がかかる可能性がある
-- 合計で送料・関税別 **おおよそ $25〜35**。部品代と在庫で変わるので、最終額は見積もり画面で確認
-
-裏面だけの実装が Economic で受けられるかは、料金ページには書かれていない。見積もり画面で確認する。
-
-## 未確認のこと
-
-- キーボードをつないでの動作（パススルー）はまだ試していない。回路はブレッドボード版と同じ構成
-- J1 の前端と基板端の位置関係は KiCad 標準フットプリントどおり。HRO のデータシートとは突き合わせていない
-- XIAO のピン位置は Seeed の公式 KiCad ライブラリ（OPL）の寸法に合わせた
-- VBUS は常に出ている（キーボードを抜いても J1 に 5V がかかる）
-- XIAO の 5V に 100µF が乗るので、USB の「機器は 10µF まで」の目安を超える。ブレッドボード版と同じで、これまで問題は出ていない
-
-## チェック結果
-
-- DRC：未配線 0、クリアランス違反 0。残る1件は J1 のフットプリントが標準ライブラリと違うという警告で、
-  基板外にはみ出す表面シルク線1本を消したため（意図どおり）。`production/drc-report.txt`
-- ネット照合：回路図 = 基板 = `scripts/design.py`。`production/netlist-check.txt`
+`case/tray.stl` と `case/lid.stl`（天板が下）をそのまま印刷する。寸法は `case/fibula_case.scad`。
+XIAO の基板の厚さ（1.0 mm）、ボタンと LED の穴の位置（写真から読み取り）は仮の値。
 
 ## 作り直し方
 
-すべて `scripts/` のスクリプトから生成している。部品やネットを変えるときは `scripts/design.py` を直して、
-
-```
-bash scripts/export.sh
-```
-
-KiCad 7（kicad-cli と pcbnew の Python）と rsvg-convert が必要。
-配線は `scripts/gen_pcb.py` に座標で書いてある。
-
-## クレジット
+`bash scripts/export.sh`（KiCad 10 と rsvg-convert が必要）。部品とネットは `scripts/design.py`、配置と配線は `scripts/gen_pcb.py`。
+DRC に残る警告1件は、J1 の基板外にはみ出すシルク線を消し、端子名を回路図に合わせたため。
 
 XIAO のフットプリント寸法は Seeed Studio の OPL KiCad ライブラリ（CC BY-SA 4.0）による。
